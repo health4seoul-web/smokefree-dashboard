@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Claude_Preview__preview_start",
+      "Bash(dir \"C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\data\")",
+      "Bash(dir \"C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\" /b /a)",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a'' | Select-Object Name, PSIsContainer | Format-Table -AutoSize\")",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\js'' | Select-Object Name | Format-Table -AutoSize\")",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\react-dashboard'' | Select-Object Name, PSIsContainer | Format-Table -AutoSize\")",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a'' -Filter ''*.py'' | Select-Object Name\")",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\data'' | Select-Object Name, PSIsContainer | Format-Table -AutoSize\")",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\figma-design\\\\src\\\\app\\\\components'' | Select-Object Name | Format-Table -AutoSize\")",
+      "Bash(powershell -Command \"Get-Content ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\app.py'' -TotalCount 20\")",
+      "Bash(powershell -Command \":*)",
+      "Bash(powershell -NoProfile -Command \":*)",
+      "Bash(powershell -NoProfile -Command \"\\(Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\figma-design'' -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum\\).Sum / 1MB\")",
+      "Bash(powershell -NoProfile -Command \"\\(Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\react-dashboard'' -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum\\).Sum / 1MB\")",
+      "Bash(powershell -NoProfile -Command \"\\(Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\venv'' -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum\\).Sum / 1MB\")",
+      "Bash(powershell -NoProfile -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\금연대시보드_배포용'' | Select-Object Name, PSIsContainer | Format-Table -AutoSize\")",
+      "Bash(powershell -NoProfile -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a'' -File | Select-Object Name | Format-Table -AutoSize\")",
+      "Bash(powershell -NoProfile -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a\\\\figma-design'' -Filter ''nul'' -Recurse -ErrorAction SilentlyContinue | Select-Object FullName\")",
+      "Bash(powershell -NoProfile -Command \"Get-ChildItem ''C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a'' -File | Where-Object { $_Extension -in ''.md'',''.bat'',''.txt'' } | Select-Object Name | Format-Table -AutoSize\")",
+      "Bash(\"C:\\\\Users\\\\PARK\\\\Desktop\\\\사업\\\\2026\\\\a -:*)"
+    ]
+  }
+}

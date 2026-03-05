@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>금연사업 지역현황 분석 대시보드</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script
+        src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* ============================================
+           GOOGLE FONTS
+        ============================================ */
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
+
+        /* ============================================
+           DESIGN TOKENS / CSS VARIABLES
+        ============================================ */
+        :root {
+            --primary:          #003087;
+            --action:           #1355C1;
+            --success:          #1E7E34;
+            --warning:          #B86000;
+            --danger:           #C0392B;
+            --accent-teal:      #0D7C8E;
+            --bg-body:          #F0F2F7;
+            --bg-card:          #FFFFFF;
+            --border-card:      #DDE1EA;
+            --text-primary:     #1A2642;
+            --text-secondary:   #5B6476;
+            --text-muted:       #8A93A8;
+            --radius-card:      6px;
+            --radius-btn:       4px;
+            --shadow-card:      0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
+        }
+
+        /* ============================================
+           BASE
+        ============================================ */
+        *, *::before, *::after { box-sizing: border-box; }
+
+        html {
+            /* 스크롤바 공간 항상 예약 → 탭 전환 시 레이아웃 이동 방지 */
+            scrollbar-gutter: stable;
+        }
+
+        body {
+            font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 14px;
+            line-height: 1.6;
+            color: var(--text-primary);
+            background-color: var(--bg-body);
+        }
+
+        /* ============================================
+           HEADER
+        ============================================ */
+        .gov-header {
+            background-color: #FFFFFF;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.10);
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+        .gov-header::after {
+            content: '';
+            display: block;
+            height: 3px;
+            background: var(--primary);
+        }
+        .gov-header__top {
+            display: flex;
+            align-items: stretch;
+            justify-content: space-between;
+            padding: 0 24px 0 0;
+            min-height: 58px;
+        }
+        .gov-header__brand {
+            display: flex;
+            flex-direction: row;
+            align-items: stretch;
+            gap: 0;
+        }
+        /* 좌측 네이비 패널 */
+        .gov-header__logo {
+            background-color: var(--primary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 24px;
+            flex-shrink: 0;
+            /* button 리셋 */
+            border: none;
+            cursor: pointer;
+            transition: background-color 0.15s ease;
+        }
+        .gov-header__logo:hover {
+            background-color: #00245e;
+        }
+        .gov-header__logo img {
+            height: 30px;
+            width: auto;
+            display: block;
+            filter: brightness(0) invert(1);
+            pointer-events: none;
+        }
+        /* ─── 반응형 ─── */
+
+        /* 랩탑 (≤1200px): CI 패널 소폭 축소 */
+        @media (max-width: 1200px) {
+            .gov-header__logo { padding: 0 18px; }
+            .gov-header__logo img { height: 26px; }
+            .gov-header__title { font-size: 15px; }
+        }
+
+        /* 태블릿 가로 (≤1024px): CI 축소 + 액션 간소화 */
+        @media (max-width: 1024px) {
+            .gov-header__logo { padding: 0 14px; flex-shrink: 1; }
+            .gov-header__logo img {
+                height: auto;
+                max-height: 22px;
+                max-width: calc(32vw - 28px); /* 뷰포트 비례 최대폭 */
+                object-fit: contain;
+                object-position: left center;
+            }
+            .gov-header__title-group { padding-left: 16px; }
+            .gov-header__subtitle { display: none; }
+            .gov-header__title { font-size: 14px; }
+            .gov-header__date { display: none; }      /* 날짜 숨김 */
+            #districtStatus { display: none; }         /* "25개 자치구" 숨김 */
+            .gov-select { min-width: 150px; font-size: 12px; }
+        }
+
+        /* 태블릿 세로 (≤768px): CI 더 축소 */
+        @media (max-width: 768px) {
+            .gov-header__top { min-height: 52px; }
+            .gov-header__logo { padding: 0 10px; }
+            .gov-header__logo img {
+                max-height: 18px;
+                max-width: calc(28vw - 20px);
+            }
+            .gov-header__title-group { padding-left: 12px; }
+            .gov-header__title { font-size: 13px; }
+            .gov-select { min-width: 130px; padding: 5px 8px; }
+        }
+
+        /* 모바일 (≤480px): CI 패널 숨기고 타이틀만 표시 */
+        @media (max-width: 480px) {
+            .gov-header__logo { display: none; }
+            .gov-header__top { padding: 0 12px; }
+            .gov-header__title-group { padding-left: 0; }
+            .gov-header__title { font-size: 13.5px; }
+        }
+        .gov-header__divider { display: none; }
+        .gov-header__title-group {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 0 0 0 22px;
+            gap: 2px;
+        }
+        .gov-header__subtitle {
+            font-size: 11px;
+            color: var(--text-muted);
+            font-weight: 400;
+            letter-spacing: 0.2px;
+        }
+        .gov-header__title {
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--primary);
+            letter-spacing: -0.3px;
+            line-height: 1.2;
+        }
+        .gov-header__actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .gov-header__date {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        /* ============================================
+           NAVIGATION TABS
+        ============================================ */
+        .gov-nav {
+            background-color: #FFFFFF;
+            border-bottom: 1px solid var(--border-card);
+        }
+        .gov-nav__inner {
+            display: flex;
+            padding: 0 24px;
+            max-width: 1280px;
+            margin: 0 auto;
+        }
+        .tab-btn {
+            position: relative;
+            padding: 12px 18px;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            transition: color 0.15s ease, background-color 0.15s ease;
+            white-space: nowrap;
+            font-family: inherit;
+        }
+        .tab-btn::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: transparent;
+            transition: background 0.15s ease;
+        }
+        .tab-btn:hover {
+            color: var(--text-primary);
+            background-color: #F5F6FA;
+        }
+        .tab-active {
+            color: var(--primary) !important;
+            font-weight: 600 !important;
+            background-color: transparent !important;
+        }
+        .tab-active::after {
+            background: var(--primary) !important;
+        }
+
+        /* ============================================
+           FORM CONTROLS
+        ============================================ */
+        .gov-select {
+            padding: 6px 10px;
+            border: 1px solid var(--border-card);
+            border-radius: var(--radius-btn);
+            font-size: 13px;
+            color: var(--text-primary);
+            font-family: inherit;
+            background-color: #FFFFFF;
+            min-width: 180px;
+            outline: none;
+            transition: border-color 0.15s;
+        }
+        .gov-select:focus {
+            border-color: var(--action);
+            box-shadow: 0 0 0 3px rgba(19,85,193,0.12);
+        }
+
+        /* ============================================
+           BUTTONS
+        ============================================ */
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 14px;
+            background-color: var(--primary);
+            color: #ffffff;
+            border: 1px solid var(--primary);
+            border-radius: var(--radius-btn);
+            font-size: 13px;
+            font-weight: 500;
+            font-family: inherit;
+            cursor: pointer;
+            transition: background-color 0.15s;
+        }
+        .btn-primary:hover { background-color: var(--action); border-color: var(--action); }
+        .btn-outline {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 14px;
+            background-color: #FFFFFF;
+            color: var(--primary);
+            border: 1px solid var(--primary);
+            border-radius: var(--radius-btn);
+            font-size: 13px;
+            font-weight: 500;
+            font-family: inherit;
+            cursor: pointer;
+            transition: background-color 0.15s;
+        }
+        .btn-outline:hover { background-color: #EEF2FF; }
+
+        /* ============================================
+           KPI CARDS
+        ============================================ */
+        .kpi-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-radius: var(--radius-card);
+            box-shadow: var(--shadow-card);
+            transition: box-shadow 0.2s ease;
+            overflow: hidden;
+        }
+        .kpi-card:hover {
+            box-shadow: 0 4px 12px rgba(0,0,0,0.10), 0 2px 4px rgba(0,0,0,0.06);
+        }
+        /* top-band header per variant */
+        .kpi-card__header {
+            padding: 10px 16px;
+            border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        /* ─── KPI 헤더 색상 통일 (primary navy) ─── */
+        .kpi-card--reg    .kpi-card__header,
+        .kpi-card--counsel .kpi-card__header,
+        .kpi-card--success .kpi-card__header,
+        .kpi-card--smoking .kpi-card__header,
+        .kpi-card--teal   .kpi-card__header,
+        .kpi-card--violet .kpi-card__header,
+        .kpi-card--amber  .kpi-card__header { background-color: var(--primary); }
+        .kpi-body { padding: 20px 18px 18px 18px; min-height: 72px; }
+        .kpi-label {
+            font-size: 14px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.95);
+            letter-spacing: 0.1px;
+            margin-bottom: 0;
+        }
+        /* kpi-label used outside kpi-card__header (legacy / overview fallback) */
+        .kpi-body .kpi-label {
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 500;
+            margin-bottom: 8px;
+        }
+        .kpi-icon { color: rgba(255, 255, 255, 0.70); flex-shrink: 0; }
+        .kpi-value-row {
+            display: flex;
+            align-items: baseline;
+            gap: 4px;
+        }
+        .kpi-value {
+            font-size: 2.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            line-height: 1;
+        }
+        .kpi-unit {
+            font-size: 1rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+        .kpi-detail {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+        /* 소형 카드 (Tab4 6컬럼 등) */
+        .kpi-card--sm .kpi-card__header { padding: 8px 12px; }
+        .kpi-card--sm .kpi-body { padding: 12px 14px; min-height: 54px; }
+        .kpi-card--sm .kpi-label { font-size: 12.5px; }
+
+        /* ============================================
+           CHART PANELS
+        ============================================ */
+        .chart-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-radius: var(--radius-card);
+            box-shadow: var(--shadow-card);
+            display: flex;
+            flex-direction: column;
+        }
+        .chart-panel__header {
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--border-card);
+        }
+        .chart-panel__title {
+            font-size: 14.5px;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+        .chart-panel__body {
+            padding: 16px 20px;
+            flex: 1;
+        }
+
+        /* ============================================
+           CHART CONTAINER
+        ============================================ */
+        .chart-container {
+            position: relative;
+            height: 350px;
+        }
+
+        /* ============================================
+           INSIGHT / CALLOUT BOX
+        ============================================ */
+        .insight-box {
+            background: #EEF2FF;
+            border-left: 4px solid var(--action);
+            border-radius: var(--radius-card);
+            padding: 14px 18px;
+        }
+        .insight-box p {
+            font-size: 13.5px;
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+        .insight-box--danger  { background: #FEF2F2; border-left-color: var(--danger); }
+        .insight-box--warning { background: #FFFBEB; border-left-color: var(--warning); }
+        .insight-box--success { background: #ECFDF5; border-left-color: var(--success); }
+
+        /* ============================================
+           SECTION TITLES
+        ============================================ */
+        .section-title {
+            font-size: 19px;
+            font-weight: 700;
+            color: var(--text-primary);
+            letter-spacing: -0.3px;
+        }
+        .section-subtitle {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+        }
+
+        /* ============================================
+           OVERVIEW SECTION LABELS (tab0)
+        ============================================ */
+        .ov-section-label {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: var(--primary);
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            padding-left: 10px;
+            border-left: 3px solid var(--primary);
+        }
+
+        /* ============================================
+           EMPTY STATE
+        ============================================ */
+        .empty-state-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-radius: var(--radius-card);
+            box-shadow: var(--shadow-card);
+            padding: 48px 32px;
+            text-align: center;
+        }
+
+        /* ============================================
+           VULNERABLE GROUP PANELS (tab5)
+        ============================================ */
+        .vuln-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-radius: var(--radius-card);
+            box-shadow: var(--shadow-card);
+            padding: 20px;
+        }
+        .vuln-panel--urgent  { border-top: 4px solid var(--danger); }
+        .vuln-panel--approach { border-top: 4px solid var(--warning); }
+        .vuln-panel--maintain { border-top: 4px solid var(--success); }
+        .vuln-panel__title { font-size: 13.5px; font-weight: 700; margin-bottom: 12px; }
+        .vuln-panel--urgent .vuln-panel__title  { color: var(--danger); }
+        .vuln-panel--approach .vuln-panel__title { color: var(--warning); }
+        .vuln-panel--maintain .vuln-panel__title { color: var(--success); }
+
+        /* Heatmap table */
+        #heatmap-container table { font-size: 12px; }
+        #heatmap-container th {
+            background-color: #F0F2F7;
+            color: var(--text-primary);
+            font-weight: 600;
+            padding: 8px 10px;
+        }
+
+        /* ============================================
+           UPLOAD CARD
+        ============================================ */
+        .upload-card {
+            background: var(--bg-card);
+            border: 2px dashed var(--border-card);
+            border-radius: var(--radius-card);
+            padding: 1.25rem;
+            text-align: center;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        .upload-card:hover {
+            border-color: var(--action);
+            box-shadow: var(--shadow-card);
+        }
+        .upload-card input[type="file"] {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            opacity: 0;
+            cursor: pointer;
+            z-index: 10;
+        }
+
+        /* ============================================
+           TOAST
+        ============================================ */
+        #toast-container {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .toast {
+            min-width: 300px;
+            padding: 12px 16px;
+            border-radius: var(--radius-card);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            color: white;
+            font-weight: 500;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            animation: slideIn 0.3s ease-out forwards;
+            opacity: 0;
+            transform: translateX(100%);
+        }
+        .toast.success { background-color: var(--success); }
+        .toast.error   { background-color: var(--danger); }
+
+        @keyframes slideIn {
+            to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes fadeOut {
+            to { opacity: 0; transform: translateY(-10px); }
+        }
+
+        /* ============================================
+           TAB TRANSITIONS
+        ============================================ */
+        .tab-content {
+            animation: fadeIn 0.35s ease forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ============================================
+           LEGACY CLASS CLEARANCE
+        ============================================ */
+        .kpi-card-gradient,
+        .gradient-blue,
+        .gradient-emerald,
+        .gradient-violet,
+        .gradient-pink,
+        .gradient-amber {
+            background: var(--bg-card) !important;
+            color: var(--text-primary) !important;
+        }
+        .progress-container { display: none; }
+
+        /* ============================================
+           PRINT
+        ============================================ */
+        @media print {
+            .no-print { display: none !important; }
+            .tab-content { display: block !important; }
+            body { background-color: #ffffff; }
+            .gov-header { box-shadow: none; position: static; }
+            .kpi-card, .chart-panel { box-shadow: none; break-inside: avoid; }
+        }
+    </style>
+</head>
+
+<body>
+    <header class="gov-header no-print">
+        <div class="gov-header__top">
+            <div class="gov-header__brand">
+                <button class="gov-header__logo" onclick="switchTab('tab0')" title="종합 요약으로 이동" aria-label="홈 – 종합 요약으로 이동">
+                    <img src="https://seoulhp.com/contents/commoneditor/20250904165453b0c27b6c-d105-46f3-947f-d6f4ff4a141b.png" alt="서울특별시 보건소 CI">
+                </button>
+                <div class="gov-header__divider" aria-hidden="true"></div>
+                <div class="gov-header__title-group">
+                    <span class="gov-header__subtitle">보건소 금연사업 분석시스템</span>
+                    <span class="gov-header__title">지역현황 분석 대시보드</span>
+                </div>
+            </div>
+            <div class="gov-header__actions">
+                <span class="gov-header__date" id="header-date"></span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <label for="districtSelect" style="font-size:12px;font-weight:500;color:var(--text-secondary);">자치구 선택</label>
+                    <select id="districtSelect" class="gov-select" onchange="handleDistrictChange()">
+                        <option value="">자치구를 선택하세요</option>
+                    </select>
+                    <div id="districtStatus" style="font-size:11px;color:var(--text-muted);"></div>
+                </div>
+                <button onclick="window.print()" class="btn-outline">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polyline points="6 9 6 2 18 2 18 9"/>
+                        <path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/>
+                        <rect x="6" y="14" width="12" height="8"/>
+                    </svg>
+                    PDF 출력
+                </button>
+            </div>
+        </div>
+    </header>
+    <script>
+        (function() {
+            var d = new Date();
+            var el = document.getElementById('header-date');
+            if (el) el.textContent = d.getFullYear() + '년 ' + (d.getMonth()+1) + '월 ' + d.getDate() + '일 기준';
+        })();
+    </script>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container"></div>
+
+    <nav class="gov-nav no-print">
+        <div class="gov-nav__inner">
+            <button class="tab-btn tab-active" onclick="switchTab('tab0')">종합 요약</button>
+            <button class="tab-btn" onclick="switchTab('tab1')">등록현황</button>
+            <button class="tab-btn" onclick="switchTab('tab2')">상담현황</button>
+            <button class="tab-btn" onclick="switchTab('tab3')">금연성공률</button>
+            <button class="tab-btn" onclick="switchTab('tab4')">건강조사 분석</button>
+            <button class="tab-btn" onclick="switchTab('tab5')">취약군 &amp; 사업제언</button>
+        </div>
+    </nav>
+
+    <main class="container mx-auto px-6 py-8" style="padding-bottom:48px;">
+        <div id="tab0" class="tab-content">
+            <div class="mb-6">
+                <h2 class="section-title mb-4" id="overview-section-title">서울시 종합 요약</h2>
+            </div>
+
+            <!-- 빈 화면 (서울시 데이터 로드 실패 시 폴백) -->
+            <div id="overview-empty-state" class="empty-state-card mb-6 hidden">
+                <h3 style="font-size:15px;font-weight:700;color:var(--text-primary);margin-bottom:8px;">데이터를 불러오는 중입니다</h3>
+                <p style="font-size:13px;color:var(--text-secondary);">잠시 후 다시 시도하거나 자치구를 선택해 주세요.</p>
+            </div>
+
+            <!-- 지역 현황 KPI (12카드 3섹션) -->
+            <div id="overview-kpi-container" class="hidden">
+
+                <!-- 섹션 1: 등록·상담 현황 -->
+                <p class="ov-section-label mb-3">등록·상담 현황</p>
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header"><div class="kpi-label">총 등록자</div></div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-reg-count">-</span>
+                                <span class="kpi-unit">명</span>
+                            </div>
+                            <p class="kpi-detail" id="ov-kpi-reg-detail"></p>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header"><div class="kpi-label">총 상담횟수</div></div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-counsel-count">-</span>
+                                <span class="kpi-unit">회</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header"><div class="kpi-label">1인당 평균 상담</div></div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-avg-counsel">-</span>
+                                <span class="kpi-unit">회</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header"><div class="kpi-label">행동요법 사용률</div></div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-behavior-rate">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 섹션 2: 금연 성공률 -->
+                <p class="ov-section-label mb-3">금연 성공률</p>
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header">
+                            <div class="kpi-label">4주 성공률</div>
+                            <span style="font-size:10px;color:rgba(255,255,255,0.7);font-weight:500;">STEP 1</span>
+                        </div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-rate-4w">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header">
+                            <div class="kpi-label">6주 성공률</div>
+                            <span style="font-size:10px;color:rgba(255,255,255,0.7);font-weight:500;">STEP 2</span>
+                        </div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-rate-6w">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header">
+                            <div class="kpi-label">12주 성공률</div>
+                            <span style="font-size:10px;color:rgba(255,255,255,0.7);font-weight:500;">STEP 3</span>
+                        </div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-rate-12w">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header">
+                            <div class="kpi-label">6개월 성공률</div>
+                            <span style="font-size:10px;color:rgba(255,255,255,0.85);font-weight:700;">★ 핵심</span>
+                        </div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-success-rate">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                            <p class="kpi-detail" id="ov-kpi-success-detail"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 섹션 3: 지역사회 건강지표 -->
+                <p class="ov-section-label mb-3">지역사회 건강지표</p>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header"><div class="kpi-label">현재 흡연율</div></div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-smoking-rate">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header"><div class="kpi-label">금연 시도율</div></div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-quit-attempt">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header"><div class="kpi-label">금연 계획률</div></div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-quit-plan">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kpi-card kpi-card--reg">
+                        <div class="kpi-card__header"><div class="kpi-label">전자담배 흡연율</div></div>
+                        <div class="kpi-body">
+                            <div class="kpi-value-row">
+                                <span class="kpi-value" id="ov-kpi-ecig-rate">-</span>
+                                <span class="kpi-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab1" class="tab-content hidden">
+            <h2 class="section-title mb-4">대상자 등록현황</h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                <!-- KPI 카드 1: 총 등록자 -->
+                <div class="kpi-card kpi-card--reg">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">총 등록자</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:2.5rem;" id="kpi-total-reg">-</span>
+                            <span class="kpi-unit">명</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 카드 2: 신규/재등록 비율 -->
+                <div class="kpi-card kpi-card--teal">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">신규 / 재등록 비율</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div id="kpi-new-ratio-display">
+                            <div style="font-size:13px;color:var(--text-muted);text-align:center;padding:8px 0;">데이터 대기 중</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 카드 3: 보건소/출장 비율 -->
+                <div class="kpi-card kpi-card--counsel">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">상담 장소 구성</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div id="kpi-location-ratio-display">
+                            <div style="font-size:13px;color:var(--text-muted);text-align:center;padding:8px 0;">데이터 대기 중</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 카드 4: 성별 구성 -->
+                <div class="kpi-card kpi-card--violet">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">성별 구성 비율</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div id="kpi-gender-ratio-display">
+                            <div style="font-size:13px;color:var(--text-muted);text-align:center;padding:8px 0;">데이터 대기 중</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">연령대별 등록자</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-age-reg"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">등록경로 TOP 5</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-route"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">직업군별 분포</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-job"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">성별 분포</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-gender"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">금연지지자 분포</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-supporter"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">종결유형 분포</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-closure"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab2" class="tab-content hidden">
+            <h2 class="section-title mb-4">상담 현황</h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                <div class="kpi-card kpi-card--counsel">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">총 상담횟수</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" id="kpi-total-counsel">-</span>
+                            <span class="kpi-unit">회</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--teal">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">1인당 평균</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" id="kpi-avg-counsel">-</span>
+                            <span class="kpi-unit">회</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--violet">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">행동요법 사용률</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div id="kpi-behavior-ratio-display">
+                            <div style="font-size:13px;color:var(--text-muted);text-align:center;padding:8px 0;">데이터 대기 중</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--amber">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">보조제 사용률</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div id="kpi-aid-ratio-display">
+                            <div style="font-size:13px;color:var(--text-muted);text-align:center;padding:8px 0;">데이터 대기 중</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">상담유형 비중</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-counsel-type"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">상담횟수 분포</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-counsel-freq"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab3" class="tab-content hidden">
+            <h2 class="section-title mb-4">금연 성공률</h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                <!-- 4주: 청록 (초기 단계) -->
+                <div class="kpi-card kpi-card--teal">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">4주 성공률</div>
+                        <span style="font-size:10px;color:rgba(255,255,255,0.7);font-weight:500;">STEP 1</span>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row mb-1">
+                            <span class="kpi-value" id="success-4week">-</span>
+                        </div>
+                        <div class="kpi-detail" id="success-4week-detail">-</div>
+                    </div>
+                </div>
+                <!-- 6주: 청록 (중간 단계) -->
+                <div class="kpi-card kpi-card--teal">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">6주 성공률</div>
+                        <span style="font-size:10px;color:rgba(255,255,255,0.7);font-weight:500;">STEP 2</span>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row mb-1">
+                            <span class="kpi-value" id="success-6week">-</span>
+                        </div>
+                        <div class="kpi-detail" id="success-6week-detail">-</div>
+                    </div>
+                </div>
+                <!-- 12주: 초록 (장기 단계) -->
+                <div class="kpi-card kpi-card--success">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">12주 성공률</div>
+                        <span style="font-size:10px;color:rgba(255,255,255,0.7);font-weight:500;">STEP 3</span>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row mb-1">
+                            <span class="kpi-value" id="success-12week">-</span>
+                        </div>
+                        <div class="kpi-detail" id="success-12week-detail">-</div>
+                    </div>
+                </div>
+                <!-- 6개월: 파란 (핵심 최종 목표) -->
+                <div class="kpi-card kpi-card--reg">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">6개월 성공률</div>
+                        <span style="font-size:10px;color:rgba(255,255,255,0.85);font-weight:700;">★ 핵심</span>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row mb-1">
+                            <span class="kpi-value" id="success-6month">-</span>
+                        </div>
+                        <div class="kpi-detail" id="success-6month-detail">-</div>
+                    </div>
+                </div>
+            </div>
+            <div class="insight-box mb-6">
+                <p id="success-insight">데이터를 업로드하면 자동 분석 결과가 표시됩니다.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">시점별 성공률 추이</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-success-timeline"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">성별 성공률 비교</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-success-gender"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">연령대별 6개월 성공률</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-success-age"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab4" class="tab-content hidden">
+            <h2 class="section-title mb-4">지역사회건강조사 분석</h2>
+            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
+                <div class="kpi-card kpi-card--smoking kpi-card--sm">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">현재흡연율</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="health-smoking">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--teal kpi-card--sm">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">전자담배</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="health-ecig">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--teal kpi-card--sm">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">금연시도율</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="health-attempt">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--reg kpi-card--sm">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">금연계획율</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="health-plan">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--counsel kpi-card--sm">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">가정간접흡연</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="health-home">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--counsel kpi-card--sm">
+                    <div class="kpi-card__header">
+                        <div class="kpi-label">직장간접흡연</div>
+                    </div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="health-work">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">연령대별 흡연율</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-health-age"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">직업군별 흡연율</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-health-job"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">소득구간별 흡연율</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-health-income"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">금연 의지-행동 갭</h3></div>
+                    <div class="chart-panel__body chart-container"><canvas id="chart-health-gap"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab5" class="tab-content hidden">
+            <h2 class="section-title mb-4">취약군 분석 &amp; 사업 제언</h2>
+
+            <!-- 데이터 상태 경고 -->
+            <div id="vulnerable-warning" class="mb-6"></div>
+
+            <!-- 동별 취약군 순위 차트 -->
+            <div class="chart-panel mb-6">
+                <div class="chart-panel__header"><h3 class="chart-panel__title">동별 취약군 순위 (취약도 점수)</h3></div>
+                <div class="chart-panel__body chart-container" style="height:400px;"><canvas id="chart-dong-ranking"></canvas></div>
+            </div>
+
+            <!-- 취약군 유형별 분포 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">취약군 유형별 분포</h3></div>
+                    <div class="chart-panel__body chart-container" style="height:300px;"><canvas id="chart-vulnerable-distribution"></canvas></div>
+                </div>
+                <div class="chart-panel">
+                    <div class="chart-panel__header"><h3 class="chart-panel__title">행정동별 인구구조</h3></div>
+                    <div class="chart-panel__body">
+                        <select id="select-dong" class="gov-select w-full mb-3" onchange="renderPopulationPyramid()" style="width:100%;margin-bottom:12px;">
+                            <option value="">동을 선택하세요</option>
+                        </select>
+                        <div style="height:250px;"><canvas id="chart-population"></canvas></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                <div class="vuln-panel vuln-panel--urgent">
+                    <h3 class="vuln-panel__title">즉시개입 필요</h3>
+                    <div id="vulnerable-urgent" class="space-y-2" style="font-size:13px;"></div>
+                </div>
+                <div class="vuln-panel vuln-panel--approach">
+                    <h3 class="vuln-panel__title">접근강화 필요</h3>
+                    <div id="vulnerable-approach" class="space-y-2" style="font-size:13px;"></div>
+                </div>
+                <div class="vuln-panel vuln-panel--maintain">
+                    <h3 class="vuln-panel__title">유지관리 필요</h3>
+                    <div id="vulnerable-maintain" class="space-y-2" style="font-size:13px;"></div>
+                </div>
+            </div>
+
+            <!-- 히트맵: 동×연령대 취약도 -->
+            <div class="chart-panel mb-6">
+                <div class="chart-panel__header"><h3 class="chart-panel__title">동별×연령대별 취약도 히트맵</h3></div>
+                <div class="chart-panel__body"><div id="heatmap-container" class="overflow-x-auto"></div></div>
+            </div>
+
+            <div class="chart-panel mb-6">
+                <div class="chart-panel__header"><h3 class="chart-panel__title">맞춤형 사업 제언</h3></div>
+                <div class="chart-panel__body"><div id="suggestions" class="space-y-3"></div></div>
+            </div>
+
+            <!-- 분기별 실행 계획 -->
+            <div class="chart-panel">
+                <div class="chart-panel__header"><h3 class="chart-panel__title">분기별 실행 계획 (자동 생성)</h3></div>
+                <div class="chart-panel__body"><div id="quarterly-plan" class="grid grid-cols-1 md:grid-cols-4 gap-4"></div></div>
+            </div>
+        </div>
+    </main>
+
+    <script src="js/state.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/chart-defaults.js"></script>
+    <script src="js/tab0.js"></script>
+    <script src="js/tab1.js"></script>
+    <script src="js/tab2.js"></script>
+    <script src="js/tab3.js"></script>
+    <script src="js/tab4.js"></script>
+    <script src="js/tab5.js"></script>
+    <script src="js/main.js"></script>
+</body>
+
+</html>
