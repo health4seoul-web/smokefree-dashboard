@@ -454,22 +454,360 @@
         }
 
         /* ============================================
-           VULNERABLE GROUP PANELS (tab5)
+           TAB5 — 취약군 분석 재설계
         ============================================ */
-        .vuln-panel {
+
+        /* [1] KPI 스트립 */
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+        .kpi-strip__cell {
             background: var(--bg-card);
             border: 1px solid var(--border-card);
             border-radius: var(--radius-card);
             box-shadow: var(--shadow-card);
-            padding: 20px;
+            overflow: hidden;
+            transition: box-shadow 0.2s ease;
         }
-        .vuln-panel--urgent  { border-top: 4px solid var(--danger); }
-        .vuln-panel--approach { border-top: 4px solid var(--warning); }
-        .vuln-panel--maintain { border-top: 4px solid var(--success); }
-        .vuln-panel__title { font-size: 13.5px; font-weight: 700; margin-bottom: 12px; }
-        .vuln-panel--urgent .vuln-panel__title  { color: var(--danger); }
-        .vuln-panel--approach .vuln-panel__title { color: var(--warning); }
-        .vuln-panel--maintain .vuln-panel__title { color: var(--success); }
+        .kpi-strip__cell:hover {
+            box-shadow: 0 4px 12px rgba(0,0,0,0.10), 0 2px 4px rgba(0,0,0,0.06);
+        }
+        .kpi-strip__header {
+            padding: 10px 16px;
+            background-color: var(--primary);
+            border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0;
+        }
+        .kpi-strip__label {
+            font-size: 14px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.95);
+            letter-spacing: 0.1px;
+        }
+        .kpi-strip__body {
+            padding: 20px 18px 18px 18px;
+            min-height: 72px;
+        }
+        .kpi-strip__value {
+            font-size: 2.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            line-height: 1;
+        }
+        .kpi-strip__unit {
+            font-size: 1rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-left: 3px;
+        }
+        .kpi-strip__sub {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+        @media (max-width: 900px) {
+            .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+        }
+
+        /* [2] 취약군 TOP5 카드 */
+        .vuln-cards {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+        @media (max-width: 1100px) {
+            .vuln-cards { grid-template-columns: repeat(2, 1fr); }
+        }
+        .vuln-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-radius: var(--radius-card);
+            box-shadow: var(--shadow-card);
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            border-top: 4px solid var(--text-muted);
+        }
+        .vuln-card--lvl1 { border-top-color: var(--danger); }
+        .vuln-card--lvl2 { border-top-color: #E06C00; }
+        .vuln-card--lvl3 { border-top-color: var(--warning); }
+        .vuln-card--lvl4 { border-top-color: #2E7D32; }
+        .vuln-card--lvl5 { border-top-color: var(--success); }
+        .vuln-card__rank {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: 700;
+            color: #fff;
+            background: var(--text-primary);
+            padding: 2px 8px;
+            border-radius: 10px;
+            margin-bottom: 4px;
+            width: fit-content;
+        }
+        .vuln-card--lvl1 .vuln-card__rank { background: var(--danger); }
+        .vuln-card--lvl2 .vuln-card__rank { background: #E06C00; }
+        .vuln-card--lvl3 .vuln-card__rank { background: var(--warning); }
+        .vuln-card__title {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-primary);
+            line-height: 1.3;
+        }
+        .vuln-card__score {
+            display: flex;
+            align-items: baseline;
+            gap: 4px;
+            color: var(--danger);
+        }
+        .vuln-card__score-value {
+            font-size: 28px;
+            font-weight: 700;
+            line-height: 1;
+        }
+        .vuln-card__score-unit {
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+        .vuln-card__partials {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 4px;
+        }
+        .vuln-card__partial {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 10.5px;
+            color: var(--text-secondary);
+        }
+        .vuln-card__partial-label {
+            flex: 0 0 58px;
+            font-weight: 500;
+        }
+        .vuln-card__partial-bar {
+            flex: 1;
+            height: 6px;
+            background: #EAECF2;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        .vuln-card__partial-fill {
+            height: 100%;
+            background: var(--action);
+            border-radius: 3px;
+        }
+        .vuln-card__partial-value {
+            flex: 0 0 26px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        .vuln-card__meta {
+            font-size: 11px;
+            color: var(--text-secondary);
+            border-top: 1px dashed var(--border-card);
+            padding-top: 8px;
+        }
+        .vuln-card__meta strong {
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+        .vuln-card__badge {
+            display: inline-block;
+            font-size: 9.5px;
+            font-weight: 600;
+            padding: 1px 6px;
+            border-radius: 8px;
+            margin-left: 4px;
+        }
+        .vuln-card__badge--low-n {
+            background: #FFF4E0;
+            color: #8A5A00;
+        }
+
+        /* [3] 차원 탭 */
+        .dim-tabs {
+            display: flex;
+            gap: 4px;
+            border-bottom: 1px solid var(--border-card);
+            margin-bottom: 16px;
+        }
+        .dim-tab {
+            padding: 10px 18px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            background: transparent;
+            border: none;
+            border-bottom: 3px solid transparent;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .dim-tab:hover { color: var(--action); }
+        .dim-tab.is-active {
+            color: var(--primary);
+            border-bottom-color: var(--primary);
+        }
+
+        /* [4] 인사이트 리스트 */
+        .insight-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .insight-item {
+            display: flex;
+            gap: 12px;
+            padding: 14px 16px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-left: 4px solid var(--action);
+            border-radius: var(--radius-card);
+        }
+        .insight-item--urgent { border-left-color: var(--danger); }
+        .insight-item--warn { border-left-color: var(--warning); }
+        .insight-item--info { border-left-color: var(--action); }
+        .insight-item__num {
+            flex: 0 0 24px;
+            height: 24px;
+            background: var(--primary);
+            color: #fff;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 700;
+        }
+        .insight-item--urgent .insight-item__num { background: var(--danger); }
+        .insight-item--warn .insight-item__num { background: var(--warning); }
+        .insight-item__body {
+            flex: 1;
+            font-size: 13px;
+            color: var(--text-primary);
+            line-height: 1.5;
+        }
+        .insight-item__title {
+            font-weight: 700;
+            margin-bottom: 2px;
+        }
+        .insight-item__action {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-top: 4px;
+        }
+
+        /* Heatmap 공통 */
+        .heatmap-wrap { overflow-x: auto; }
+
+        /* Tab5 방법론 설명 패널 */
+        .methodology-panel {
+            background: #F8FAFC;
+            border: 1px solid var(--border-card);
+            border-radius: var(--radius-card);
+            margin-bottom: 24px;
+            overflow: hidden;
+        }
+        .methodology-panel > summary {
+            padding: 14px 20px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--primary);
+            list-style: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: #EEF2F9;
+            transition: background 0.15s;
+        }
+        .methodology-panel > summary:hover { background: #E3EAF5; }
+        .methodology-panel > summary::-webkit-details-marker { display: none; }
+        .methodology-panel > summary::after {
+            content: '▼';
+            font-size: 10px;
+            color: var(--text-secondary);
+            transition: transform 0.2s;
+        }
+        .methodology-panel[open] > summary::after { transform: rotate(180deg); }
+        .methodology-panel__body {
+            padding: 20px 24px 24px;
+            font-size: 12.5px;
+            line-height: 1.7;
+            color: var(--text-primary);
+        }
+        .methodology-panel__body h4 {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--primary);
+            margin: 16px 0 8px;
+            padding-bottom: 4px;
+            border-bottom: 1px solid var(--border-card);
+        }
+        .methodology-panel__body h4:first-child { margin-top: 0; }
+        .methodology-panel__body .formula {
+            background: #FFFFFF;
+            border: 1px solid var(--border-card);
+            border-radius: 4px;
+            padding: 10px 14px;
+            margin: 8px 0;
+            font-family: "Consolas", "Menlo", monospace;
+            font-size: 12px;
+            color: var(--action);
+            overflow-x: auto;
+        }
+        .methodology-panel__body table.defs {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 8px 0;
+            font-size: 12px;
+        }
+        .methodology-panel__body table.defs th,
+        .methodology-panel__body table.defs td {
+            border: 1px solid var(--border-card);
+            padding: 8px 10px;
+            text-align: left;
+            vertical-align: top;
+        }
+        .methodology-panel__body table.defs th {
+            background: #F0F4FA;
+            font-weight: 600;
+            color: var(--primary);
+            white-space: nowrap;
+        }
+        .methodology-panel__body table.defs td.code {
+            font-family: "Consolas", monospace;
+            font-size: 11.5px;
+            color: var(--action);
+            white-space: nowrap;
+        }
+        .methodology-panel__body .note {
+            font-size: 11.5px;
+            color: var(--text-secondary);
+            padding: 8px 12px;
+            background: #FFF8E8;
+            border-left: 3px solid #E0A800;
+            border-radius: 3px;
+            margin-top: 8px;
+        }
+
+        /* 섹션 footnote */
+        .section-note {
+            font-size: 11.5px;
+            color: var(--text-secondary);
+            padding: 10px 14px;
+            background: #F8FAFC;
+            border-left: 3px solid var(--action);
+            border-radius: 3px;
+            margin-top: 12px;
+            line-height: 1.6;
+        }
+        .section-note strong { color: var(--primary); }
 
         /* Heatmap table */
         #heatmap-container table { font-size: 12px; }
@@ -1004,91 +1342,184 @@
         </div>
 
         <div id="tab4" class="tab-content hidden">
-            <h2 class="section-title mb-4">지역사회건강조사 분석</h2>
-            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
-                <div class="kpi-card kpi-card--smoking kpi-card--sm">
-                    <div class="kpi-card__header">
-                        <div class="kpi-label">현재흡연율</div>
+            <h2 class="section-title mb-4">지역사회건강조사 분석 <span class="text-sm font-normal text-gray-500">(원데이터 복합표본분석)</span></h2>
+
+            <!-- 필터 패널 -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
+                <div class="flex flex-wrap items-center gap-4">
+                    <div class="flex items-center gap-2">
+                        <label class="text-sm font-medium text-gray-600">지표</label>
+                        <select id="hs-indicator" class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                onchange="runHealthSurveyAnalysis()">
+                            <optgroup label="흡연">
+                                <option value="현재흡연율" selected>현재흡연율(궐련)</option>
+                                <option value="궐련형전자담배현재사용률">궐련형전자담배 현재사용률</option>
+                                <option value="액상형전자담배현재사용률">액상형전자담배 현재사용률</option>
+                                <option value="기타담배현재사용률">기타담배 현재사용률</option>
+                                <option value="담배제품현재사용률">담배제품 현재사용률</option>
+                                <option value="금연시도율">금연시도율</option>
+                                <option value="1개월내금연계획률">1개월내금연계획률</option>
+                                <option value="가정간접흡연노출률">가정간접흡연노출률</option>
+                                <option value="직장간접흡연노출률">직장간접흡연노출률</option>
+                                <option value="실내공공장소간접흡연노출률">실내공공장소간접흡연노출률</option>
+                                <option value="실외공공장소간접흡연노출률">실외공공장소간접흡연노출률</option>
+                                <option value="금연보조제사용경험률">금연보조제사용경험률</option>
+                            </optgroup>
+                        </select>
                     </div>
-                    <div class="kpi-body">
-                        <div class="kpi-value-row">
-                            <span class="kpi-value" style="font-size:1.75rem;" id="health-smoking">-</span>
-                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
-                        </div>
+                    <div class="flex items-center gap-2">
+                        <label class="text-sm font-medium text-gray-600">성별</label>
+                        <select id="hs-gender" class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+                                onchange="runHealthSurveyAnalysis()">
+                            <option value="">전체</option>
+                            <option value="남">남</option>
+                            <option value="여">여</option>
+                        </select>
                     </div>
-                </div>
-                <div class="kpi-card kpi-card--teal kpi-card--sm">
-                    <div class="kpi-card__header">
-                        <div class="kpi-label">전자담배</div>
+                    <div class="flex items-center gap-2">
+                        <label class="text-sm font-medium text-gray-600">연령대</label>
+                        <select id="hs-age" class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
+                                onchange="runHealthSurveyAnalysis()">
+                            <option value="">전체</option>
+                            <option value="19-29세">19-29세</option>
+                            <option value="30-39세">30-39세</option>
+                            <option value="40-49세">40-49세</option>
+                            <option value="50-59세">50-59세</option>
+                            <option value="60-69세">60-69세</option>
+                            <option value="70이상">70이상</option>
+                        </select>
                     </div>
-                    <div class="kpi-body">
-                        <div class="kpi-value-row">
-                            <span class="kpi-value" style="font-size:1.75rem;" id="health-ecig">-</span>
-                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="kpi-card kpi-card--teal kpi-card--sm">
-                    <div class="kpi-card__header">
-                        <div class="kpi-label">금연시도율</div>
-                    </div>
-                    <div class="kpi-body">
-                        <div class="kpi-value-row">
-                            <span class="kpi-value" style="font-size:1.75rem;" id="health-attempt">-</span>
-                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="kpi-card kpi-card--reg kpi-card--sm">
-                    <div class="kpi-card__header">
-                        <div class="kpi-label">금연계획율</div>
-                    </div>
-                    <div class="kpi-body">
-                        <div class="kpi-value-row">
-                            <span class="kpi-value" style="font-size:1.75rem;" id="health-plan">-</span>
-                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="kpi-card kpi-card--counsel kpi-card--sm">
-                    <div class="kpi-card__header">
-                        <div class="kpi-label">가정간접흡연</div>
-                    </div>
-                    <div class="kpi-body">
-                        <div class="kpi-value-row">
-                            <span class="kpi-value" style="font-size:1.75rem;" id="health-home">-</span>
-                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="kpi-card kpi-card--counsel kpi-card--sm">
-                    <div class="kpi-card__header">
-                        <div class="kpi-label">직장간접흡연</div>
-                    </div>
-                    <div class="kpi-body">
-                        <div class="kpi-value-row">
-                            <span class="kpi-value" style="font-size:1.75rem;" id="health-work">-</span>
-                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                    <!-- 분석 실행 버튼 제거: 필터 변경 시 자동 실행 -->
+                    <button id="hs-analyze-btn" onclick="runHealthSurveyAnalysis()" class="hidden">
+                        분석 실행
+                    </button>
+                    <div id="hs-loading" class="hidden">
+                        <div class="flex items-center gap-2 text-sm text-gray-500">
+                            <svg class="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                            분석 중...
                         </div>
                     </div>
                 </div>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+            <!-- KPI 카드 영역 -->
+            <div id="hs-kpi-area" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
+                <div class="kpi-card kpi-card--smoking kpi-card--sm">
+                    <div class="kpi-card__header"><div class="kpi-label" id="hs-kpi-title">현재흡연율</div></div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="hs-kpi-total">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                        <div class="text-xs text-gray-500 mt-1" id="hs-kpi-se"></div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--teal kpi-card--sm">
+                    <div class="kpi-card__header"><div class="kpi-label">남성</div></div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="hs-kpi-male">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                        <div class="text-xs text-gray-500 mt-1" id="hs-kpi-male-se"></div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--reg kpi-card--sm">
+                    <div class="kpi-card__header"><div class="kpi-label">여성</div></div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="hs-kpi-female">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">%</span>
+                        </div>
+                        <div class="text-xs text-gray-500 mt-1" id="hs-kpi-female-se"></div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-card--counsel kpi-card--sm">
+                    <div class="kpi-card__header"><div class="kpi-label">표본수</div></div>
+                    <div class="kpi-body">
+                        <div class="kpi-value-row">
+                            <span class="kpi-value" style="font-size:1.75rem;" id="hs-kpi-n">-</span>
+                            <span class="kpi-unit" style="font-size:0.9rem;">명</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 차트 영역 (연령별 · 금연갭은 넓게, 직업별 · 소득별은 2열) -->
+            <div class="chart-panel mb-6">
+                <div class="chart-panel__header"><h3 class="chart-panel__title" id="hs-chart-age-title">연령대별</h3></div>
+                <div class="chart-panel__body" style="position:relative; min-height:380px;"><canvas id="chart-health-age"></canvas></div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
                 <div class="chart-panel">
-                    <div class="chart-panel__header"><h3 class="chart-panel__title">연령대별 흡연율</h3></div>
-                    <div class="chart-panel__body chart-container"><canvas id="chart-health-age"></canvas></div>
+                    <div class="chart-panel__header"><h3 class="chart-panel__title" id="hs-chart-job-title">직업군별</h3></div>
+                    <div class="chart-panel__body" style="position:relative; min-height:320px;"><canvas id="chart-health-job"></canvas></div>
                 </div>
                 <div class="chart-panel">
-                    <div class="chart-panel__header"><h3 class="chart-panel__title">직업군별 흡연율</h3></div>
-                    <div class="chart-panel__body chart-container"><canvas id="chart-health-job"></canvas></div>
+                    <div class="chart-panel__header"><h3 class="chart-panel__title" id="hs-chart-income-title">소득구간별</h3></div>
+                    <div class="chart-panel__body" style="position:relative; min-height:320px;"><canvas id="chart-health-income"></canvas></div>
                 </div>
-                <div class="chart-panel">
-                    <div class="chart-panel__header"><h3 class="chart-panel__title">소득구간별 흡연율</h3></div>
-                    <div class="chart-panel__body chart-container"><canvas id="chart-health-income"></canvas></div>
+            </div>
+
+            <div class="chart-panel mb-6">
+                <div class="chart-panel__header"><h3 class="chart-panel__title">금연 의지-행동 갭</h3></div>
+                <div class="chart-panel__body" style="position:relative; min-height:380px;"><canvas id="chart-health-gap"></canvas></div>
+            </div>
+
+            <!-- 자치구 비교 (연령표준화율) -->
+            <div class="chart-panel mb-6">
+                <div class="chart-panel__header">
+                    <div class="flex items-center justify-between w-full flex-wrap gap-2">
+                        <h3 class="chart-panel__title" id="hs-district-compare-title">
+                            자치구 비교 (연령표준화율)
+                        </h3>
+                        <div class="flex items-center gap-3">
+                            <label class="text-xs text-gray-500">성별</label>
+                            <select id="hs-district-gender"
+                                    class="px-2 py-1 border border-gray-300 rounded text-xs"
+                                    onchange="loadDistrictComparisonData()">
+                                <option value="전체">전체</option>
+                                <option value="남">남</option>
+                                <option value="여">여</option>
+                            </select>
+                            <label class="text-xs text-gray-500">연령대</label>
+                            <select id="hs-district-age"
+                                    class="px-2 py-1 border border-gray-300 rounded text-xs"
+                                    onchange="loadDistrictComparisonData()">
+                                <option value="전체">전체</option>
+                                <option value="19-29세">19-29세</option>
+                                <option value="30-39세">30-39세</option>
+                                <option value="40-49세">40-49세</option>
+                                <option value="50-59세">50-59세</option>
+                                <option value="60-69세">60-69세</option>
+                                <option value="70이상">70이상</option>
+                            </select>
+                            <label class="text-xs text-gray-500 ml-2 flex items-center gap-1 cursor-pointer">
+                                <input type="checkbox" id="hs-show-crude"
+                                       onchange="renderDistrictComparisonChart()" checked>
+                                조율 비교
+                            </label>
+                        </div>
+                    </div>
                 </div>
-                <div class="chart-panel">
-                    <div class="chart-panel__header"><h3 class="chart-panel__title">금연 의지-행동 갭</h3></div>
-                    <div class="chart-panel__body chart-container"><canvas id="chart-health-gap"></canvas></div>
+                <div class="chart-panel__body">
+                    <div id="district-chart-wrapper" style="position:relative; width:100%; height:750px;">
+                        <canvas id="chart-district-comparison"></canvas>
+                    </div>
+                </div>
+                <div class="text-xs text-gray-400 mt-1 px-4 pb-2">
+                    * 연령표준화율: 2005년 주민등록인구(센서스) 기준 직접표준화법 적용 &nbsp;|&nbsp; 점선: 서울시 평균
+                </div>
+            </div>
+
+            <!-- 건강행태 교차분석 -->
+            <div class="chart-panel mb-6">
+                <div class="chart-panel__header">
+                    <h3 class="chart-panel__title" id="hs-cross-title">흡연자 vs 비흡연자 건강행태 비교</h3>
+                </div>
+                <div class="chart-panel__body" style="position:relative; min-height:400px;">
+                    <canvas id="chart-health-cross"></canvas>
                 </div>
             </div>
         </div>
@@ -1096,77 +1527,202 @@
         <div id="tab5" class="tab-content hidden">
             <h2 class="section-title mb-4">취약군 분석 &amp; 사업 제언</h2>
 
-            <!-- 데이터 상태 경고 -->
-            <div id="vulnerable-warning" class="mb-6"></div>
+            <!-- [0] 방법론 및 용어 설명 (접힘) -->
+            <details class="methodology-panel">
+                <summary>계산 방식 및 용어 설명 (클릭하여 펼치기)</summary>
+                <div class="methodology-panel__body">
 
-            <!-- 동별 취약군 순위 차트 -->
-            <div class="chart-panel mb-6">
-                <div class="chart-panel__header"><h3 class="chart-panel__title">동별 취약군 순위 (취약도 점수)</h3></div>
-                <div class="chart-panel__body chart-container" style="height:400px;"><canvas id="chart-dong-ranking"></canvas></div>
+                    <h4>1. 핵심 KPI 스트립</h4>
+                    <table class="defs">
+                        <tr><th>추정 흡연자</th><td>행안부 인구통계 × 지역사회건강조사 연령대별 흡연율로 산출한 19세 이상 현재 흡연자 추정치. 서울시 전체 선택 시 25개 자치구 합산값.</td></tr>
+                        <tr><th>총 등록자</th><td>금연사업 관리시스템에 실제 등록된 대상자 수 (대상자등록현황.xlsx 소계).</td></tr>
+                        <tr><th>등록률</th><td class="code">총 등록자 ÷ 추정 흡연자 × 100</td></tr>
+                        <tr><th>6개월 성공률</th><td>등록자 중 6개월 시점까지 금연 상태를 유지한 비율 (성공률현황.xlsx의 '전체' 행).</td></tr>
+                        <tr><th>고위험 그룹</th><td>4개 축(연령/직업/소득/동) 통합 스코어링 결과 종합 점수가 <strong>70점 이상</strong>인 그룹의 개수.</td></tr>
+                    </table>
+
+                    <h4>2. 취약도 종합 점수 (0~100)</h4>
+                    <p>각 그룹(연령대·직업·소득구간·행정동)에 대해 5개 부분점수를 계산한 뒤 가중합합니다.</p>
+                    <div class="formula">
+                        종합점수 = 0.30·흡연율 + 0.25·미충족 + 0.15·중도이탈 + 0.15·성공저조 + 0.15·규모
+                    </div>
+                    <table class="defs">
+                        <tr><th>부분점수</th><th>가중치</th><th>계산식</th><th>의미</th></tr>
+                        <tr>
+                            <td><strong>흡연율</strong></td>
+                            <td>30%</td>
+                            <td class="code">min(100, 그룹 흡연율 ÷ 서울 평균 × 50)</td>
+                            <td>서울 평균 흡연율을 50점 기준으로 상대 평가. 서울 평균의 2배 = 100점.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>미충족</strong></td>
+                            <td>25%</td>
+                            <td class="code">(1 − 등록률 ÷ 5%) × 100</td>
+                            <td>현실적 목표 등록률 5% 기준 미달 정도 (구당 연간 약 1,400명 수용 역량 감안). 등록률 0% = 100점, 5% 이상 = 0점.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>중도이탈</strong></td>
+                            <td>15%</td>
+                            <td class="code">중간종결률 ÷ 50% × 100</td>
+                            <td>등록자 중 중간종결(이탈)한 비율. 50% 이상 이탈 = 100점.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>성공저조</strong></td>
+                            <td>15%</td>
+                            <td class="code">100 − 6개월 성공률</td>
+                            <td>금연 성공이 저조할수록 개입 효과가 낮음을 반영. 성공률 0% = 100점.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>규모</strong></td>
+                            <td>15%</td>
+                            <td class="code">추정 흡연자 수의 min-max 정규화</td>
+                            <td>같은 자치구 내 그룹 중 추정 흡연자 수가 가장 많은 그룹 = 100점.</td>
+                        </tr>
+                    </table>
+                    <div class="note">
+                        <strong>통계 신뢰도 필터:</strong> 표본 수(n) &lt; 30 이거나 변동계수(cv) &gt; 30%인 그룹은 통계적 신뢰도가 낮아 우선순위 TOP 5에서 제외됩니다.
+                    </div>
+
+                    <h4>3. 차원별 취약도 분석</h4>
+                    <p>4개 축으로 나눠 각각의 종합 점수를 수평 막대로 표시합니다. 막대의 색상별 구간은 부분점수에 <strong>가중치가 적용된 기여도</strong>(예: 흡연율 × 0.30)이며, 전체 길이의 합이 종합 점수와 같습니다.</p>
+                    <table class="defs">
+                        <tr><th>축</th><th>그룹</th><th>주요 데이터 소스</th></tr>
+                        <tr><td>연령대</td><td>19-29세 ~ 70이상 (6구간)</td><td>by_age 흡연율 + registration.연령 + success_rate</td></tr>
+                        <tr><td>직업</td><td>전문행정관리 / 사무직 / 판매서비스직 / 기능단순노무직 / 기타</td><td>by_job 흡연율 + registration.직업</td></tr>
+                        <tr><td>소득</td><td>100만 미만 ~ 400만 이상 (5구간)</td><td>by_income 흡연율 (표본수를 규모 proxy로)</td></tr>
+                        <tr><td>동 / 자치구</td><td>자치구 선택: 해당 자치구 내 행정동<br>서울시 선택: 25개 자치구</td><td>population.data.{동} + 자치구별 연령표준화율</td></tr>
+                    </table>
+
+                    <h4>4. 데이터 기반 자동 인사이트</h4>
+                    <p>10여 개의 사전 정의된 조건부 템플릿이 현재 자치구 데이터와 매칭되어 <strong>최대 7개</strong>까지 자동 생성됩니다. 각 인사이트는 우선순위에 따라 색상으로 구분됩니다.</p>
+                    <table class="defs">
+                        <tr><th>색상</th><th>등급</th><th>예시 조건</th></tr>
+                        <tr><td style="color:var(--danger)"><strong>긴급</strong></td><td>즉시 대응</td><td>특정 연령 흡연율 &gt; 20%, 등록률 &lt; 3%</td></tr>
+                        <tr><td style="color:var(--warning)"><strong>경고</strong></td><td>집중 관리</td><td>중간종결률 &gt; 35%, 성공률 &lt; 35%</td></tr>
+                        <tr><td style="color:var(--action)"><strong>정보</strong></td><td>참고</td><td>모범 사례, 보조제 활용도 등</td></tr>
+                    </table>
+
+                    <h4>5. 주요 용어</h4>
+                    <table class="defs">
+                        <tr><th>용어</th><th>설명</th></tr>
+                        <tr><td><strong>추정 흡연자</strong></td><td>인구통계 × 연령대별 흡연율로 산출. 실제 등록자와 달리 "이 지역에 몇 명의 흡연자가 있을 것인가"의 추정치.</td></tr>
+                        <tr><td><strong>미충족 수요</strong></td><td>추정 흡연자 − 실제 등록자. 금연사업으로 아직 접근하지 못한 규모.</td></tr>
+                        <tr><td><strong>중간종결률</strong></td><td>등록자 중 프로그램을 완료하지 못하고 이탈한 비율 (6개월 전 이탈).</td></tr>
+                        <tr><td><strong>연령표준화율</strong></td><td>2005년 센서스 기준인구 구조로 보정한 흡연율. 자치구 간 연령 구조 차이를 제거해 공정 비교 가능.</td></tr>
+                        <tr><td><strong>변동계수 (cv)</strong></td><td class="code">(표준오차 ÷ 비율) × 100</td></tr>
+                        <tr><td><strong>low-n 그룹</strong></td><td>표본 수가 적어 통계적 신뢰도가 낮은 그룹. TOP5에서는 제외되며 차트에서는 이름 뒤 <strong>*</strong> 로 표시.</td></tr>
+                    </table>
+
+                </div>
+            </details>
+
+            <!-- [1] 핵심 KPI 스트립 -->
+            <div id="tab5-kpi-strip" class="kpi-strip"></div>
+            <div class="section-note" style="margin-top:-12px; margin-bottom:24px;">
+                <strong>추정 흡연자</strong> = 인구통계 × 연령대별 흡연율 &nbsp;|&nbsp;
+                <strong>등록률</strong> = 총 등록자 ÷ 추정 흡연자 &nbsp;|&nbsp;
+                <strong>고위험 그룹</strong> = 4개 축 통합 스코어링 결과 종합점수 70점 이상 그룹 수
             </div>
 
-            <!-- 취약군 유형별 분포 -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                <div class="chart-panel">
-                    <div class="chart-panel__header"><h3 class="chart-panel__title">취약군 유형별 분포</h3></div>
-                    <div class="chart-panel__body chart-container" style="height:300px;"><canvas id="chart-vulnerable-distribution"></canvas></div>
+            <!-- [2] 우선순위 취약군 TOP 5 -->
+            <div class="chart-panel mb-6">
+                <div class="chart-panel__header">
+                    <h3 class="chart-panel__title">우선순위 취약군 TOP 5</h3>
+                    <p class="text-xs text-gray-500" id="tab5-top5-desc">다차원 복합 스코어링 기반 (흡연율·등록률·중간종결률·성공률·규모 가중합)</p>
                 </div>
-                <div class="chart-panel">
-                    <div class="chart-panel__header"><h3 class="chart-panel__title">행정동별 인구구조</h3></div>
-                    <div class="chart-panel__body">
-                        <select id="select-dong" class="gov-select w-full mb-3" onchange="renderPopulationPyramid()" style="width:100%;margin-bottom:12px;">
-                            <option value="">동을 선택하세요</option>
-                        </select>
-                        <div style="height:250px;"><canvas id="chart-population"></canvas></div>
+                <div class="chart-panel__body">
+                    <div id="tab5-top5-cards" class="vuln-cards"></div>
+                    <div class="section-note">
+                        <strong>카드 구성:</strong> TOP 순위 · 그룹명 · <strong>종합점수(0~100)</strong> · 5개 부분점수 막대 · 실제 수치(등록/추정/흡연율/중간종결).
+                        통계적 신뢰도가 낮은 그룹(n&lt;30 또는 cv&gt;30)은 제외됩니다.
+                        각 부분점수의 계산식은 상단 "계산 방식 및 용어 설명"을 참고하세요.
                     </div>
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-                <div class="vuln-panel vuln-panel--urgent">
-                    <h3 class="vuln-panel__title">즉시개입 필요</h3>
-                    <div id="vulnerable-urgent" class="space-y-2" style="font-size:13px;"></div>
-                </div>
-                <div class="vuln-panel vuln-panel--approach">
-                    <h3 class="vuln-panel__title">접근강화 필요</h3>
-                    <div id="vulnerable-approach" class="space-y-2" style="font-size:13px;"></div>
-                </div>
-                <div class="vuln-panel vuln-panel--maintain">
-                    <h3 class="vuln-panel__title">유지관리 필요</h3>
-                    <div id="vulnerable-maintain" class="space-y-2" style="font-size:13px;"></div>
-                </div>
-            </div>
-
-            <!-- 히트맵: 동×연령대 취약도 -->
+            <!-- [3] 차원별 취약도 분석 -->
             <div class="chart-panel mb-6">
-                <div class="chart-panel__header"><h3 class="chart-panel__title">동별×연령대별 취약도 히트맵</h3></div>
-                <div class="chart-panel__body"><div id="heatmap-container" class="overflow-x-auto"></div></div>
+                <div class="chart-panel__header">
+                    <div class="flex items-center justify-between w-full flex-wrap gap-2">
+                        <h3 class="chart-panel__title" id="tab5-dim-title">차원별 취약도 분석</h3>
+                        <div class="dim-tabs">
+                            <button class="dim-tab is-active" data-dim="age" onclick="switchDimension('age')">연령대</button>
+                            <button class="dim-tab" data-dim="job" onclick="switchDimension('job')">직업</button>
+                            <button class="dim-tab" data-dim="income" onclick="switchDimension('income')">소득</button>
+                            <button class="dim-tab" data-dim="dong" onclick="switchDimension('dong')">동별</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="chart-panel__body">
+                    <div style="position:relative; width:100%; height:450px;">
+                        <canvas id="chart-dimension"></canvas>
+                    </div>
+                    <div class="section-note">
+                        <strong>차트 해석:</strong> 각 막대는 해당 그룹의 <strong>종합 점수</strong>이며,
+                        색상 구간은 부분점수 × 가중치의 기여도(스택)입니다.
+                        (빨강: 흡연율 30%, 주황: 미충족 25%, 갈색: 중도이탈 15%, 짙은갈색: 성공저조 15%, 파랑: 규모 15%)
+                        그룹명 뒤에 <strong>*</strong> 표시는 표본 부족으로 통계 신뢰도가 낮음을 의미합니다.
+                    </div>
+                </div>
             </div>
 
+            <!-- [3-1] 동×연령 히트맵 (동별 탭 선택 시만 표시) -->
+            <div id="tab5-heatmap-panel" class="chart-panel mb-6 hidden">
+                <div class="chart-panel__header">
+                    <h3 class="chart-panel__title">동 × 연령대 추정 흡연자 히트맵</h3>
+                    <p class="text-xs text-gray-500">동별 연령대별 추정 흡연자 수 (자치구 선택 시에만 제공)</p>
+                </div>
+                <div class="chart-panel__body">
+                    <div id="heatmap-container" class="heatmap-wrap"></div>
+                    <div class="section-note">
+                        <strong>계산:</strong> 각 셀 = 행정동의 연령대별 인구 × 해당 연령대 흡연율 (지역사회건강조사 기반).
+                        색상은 자치구 내 최대값 대비 상대값으로 5단계(매우낮음~매우높음)로 구분됩니다.
+                        합계가 큰 동이 상단에 정렬되며, <strong>모든 행정동</strong>이 표시됩니다 (합계 = 구 전체 추정 흡연자와 일치).
+                    </div>
+                </div>
+            </div>
+
+            <!-- [4] 데이터 기반 자동 인사이트 -->
             <div class="chart-panel mb-6">
-                <div class="chart-panel__header"><h3 class="chart-panel__title">맞춤형 사업 제언</h3></div>
-                <div class="chart-panel__body"><div id="suggestions" class="space-y-3"></div></div>
+                <div class="chart-panel__header">
+                    <h3 class="chart-panel__title">데이터 기반 자동 인사이트</h3>
+                    <p class="text-xs text-gray-500">실제 수치와 통계에 근거한 핵심 발견점 및 권장 액션</p>
+                </div>
+                <div class="chart-panel__body">
+                    <div id="tab5-insights" class="insight-list"></div>
+                    <div class="section-note">
+                        <strong>생성 방식:</strong> 사전 정의된 약 10개의 조건부 템플릿이 현재 자치구 데이터와 매칭되어 자동으로 최대 7개까지 생성됩니다.
+                        좌측 색상은 <span style="color:var(--danger)">긴급</span> / <span style="color:var(--warning)">경고</span> / <span style="color:var(--action)">정보</span> 등급을 나타내며,
+                        ▸로 표시된 부분이 권장 액션입니다.
+                    </div>
+                </div>
             </div>
 
-            <!-- 분기별 실행 계획 -->
-            <div class="chart-panel">
-                <div class="chart-panel__header"><h3 class="chart-panel__title">분기별 실행 계획 (자동 생성)</h3></div>
-                <div class="chart-panel__body"><div id="quarterly-plan" class="grid grid-cols-1 md:grid-cols-4 gap-4"></div></div>
-            </div>
+            <!-- 숨겨진 예전 DOM (호환성) -->
+            <select id="select-dong" class="hidden"><option value=""></option></select>
+            <canvas id="chart-population" class="hidden"></canvas>
+            <canvas id="chart-dong-ranking" class="hidden"></canvas>
+            <canvas id="chart-vulnerable-distribution" class="hidden"></canvas>
+            <div id="vulnerable-warning" class="hidden"></div>
+            <div id="vulnerable-urgent" class="hidden"></div>
+            <div id="vulnerable-approach" class="hidden"></div>
+            <div id="vulnerable-maintain" class="hidden"></div>
+            <div id="suggestions" class="hidden"></div>
+            <div id="quarterly-plan" class="hidden"></div>
         </div>
     </main>
 
-    <script src="js/state.js"></script>
-    <script src="js/ui.js"></script>
-    <script src="js/api.js"></script>
-    <script src="js/chart-defaults.js"></script>
-    <script src="js/tab0.js"></script>
-    <script src="js/tab1.js"></script>
-    <script src="js/tab2.js"></script>
-    <script src="js/tab3.js"></script>
-    <script src="js/tab4.js"></script>
-    <script src="js/tab5.js"></script>
-    <script src="js/main.js"></script>
+    <script src="js/state.js?v=10"></script>
+    <script src="js/ui.js?v=10"></script>
+    <script src="js/api.js?v=10"></script>
+    <script src="js/chart-defaults.js?v=10"></script>
+    <script src="js/tab0.js?v=10"></script>
+    <script src="js/tab1.js?v=10"></script>
+    <script src="js/tab2.js?v=10"></script>
+    <script src="js/tab3.js?v=10"></script>
+    <script src="js/tab4.js?v=10"></script>
+    <script src="js/tab5.js?v=10"></script>
+    <script src="js/main.js?v=10"></script>
 </body>
 
 </html>

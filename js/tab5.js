@@ -1,569 +1,1207 @@
-function initializeTab5EmptyState() {
-    // 경고 메시지
-    document.getElementById('vulnerable-warning').innerHTML = `
-        <div class="bg-gray-100 border-l-4 border-gray-400 p-6 rounded">
-            <div class="flex items-start">
-                <span class="text-3xl mr-4"></span>
-                <div class="flex-1">
-                    <h4 class="font-bold text-gray-800 mb-2 text-lg">상단 우측에서 '자치구'를 선택하여 분석을 시작하세요</h4>
-                    <p class="text-sm text-gray-700 mb-3">
-                        로컬 시스템에 구축된 자치구별 통합 데이터(건강조사, 등록현황, 인구통계, 성공률 등)를 기반으로 자동으로 분석을 수행합니다.
-                    </p>
-                    <p class="text-xs text-gray-600 bg-gray-50 p-3 rounded">
-                        <strong>안내:</strong> 데이터 원본 업데이트는 시스템 폴더(data/)의 엑셀 파일을 교체하여 진행할 수 있습니다.
-                    </p>
-                </div>
-            </div>
-        </div>
-    `;
+/**
+ * Tab5: 취약군 분석 & 사업 제언 (v2 재설계)
+ *
+ * 핵심 개념:
+ * - 다차원 복합 스코어링 (연령/직업/소득/동 4개 축)
+ * - 5개 부분점수 가중합 → 0~100 취약도 점수
+ * - 통계 신뢰도 필터링 (n<30 또는 cv>30 배제)
+ * - 데이터 기반 자동 인사이트 생성
+ */
 
-    // 빈 카드 표시
-    const emptyMessage = '<div class="text-gray-400 text-center py-12"><p class="text-lg mb-2"></p><p>데이터 분석 대기 중</p></div>';
-    document.getElementById('vulnerable-urgent').innerHTML = emptyMessage;
-    document.getElementById('vulnerable-approach').innerHTML = emptyMessage;
-    document.getElementById('vulnerable-maintain').innerHTML = emptyMessage;
-    document.getElementById('suggestions').innerHTML = emptyMessage;
-    document.getElementById('quarterly-plan').innerHTML = '<p class="col-span-4 text-gray-400 text-center py-8">데이터 업로드 후 자동 생성됩니다</p>';
+// ═══════════════════════════════════════════════════════════════
+// 전역 상태
+// ═══════════════════════════════════════════════════════════════
+let tab5State = {
+    district: null,          // 현재 자치구명
+    dataBundle: null,        // {data, analyze, stdRates}
+    scores: null,            // {age, job, income, dong}
+    dimension: 'age',        // 현재 차원 탭
+    seoulAvgSmoking: 14.0,   // 서울시 평균 현재흡연율 (기본값)
+};
 
-    // 차트 영역은 그대로 두고 renderTab5Vulnerable()이 처리하도록 함
-    // canvas 엘리먼트를 삭제하지 않음!
+// 상수
+const AGE_KEYS = ['19-29세', '30-39세', '40-49세', '50-59세', '60-69세', '70이상'];
+const REG_AGE_MAP = {
+    '19-29세': '19-29세',
+    '30-39세': '30-39세',
+    '40-49세': '40-49세',
+    '50-59세': '50-59세',
+    '60-69세': '60-69세',
+    '70이상': '70세이상',
+};
+const JOB_KEYS = ['전문행정관리', '사무직', '판매서비스직', '기능단순노무직', '기타'];
+const REG_JOB_MAP = {
+    '전문행정관리': '전문가',
+    '사무직': '사무직',
+    '판매서비스직': '서비스직',
+    '기능단순노무직': '기타',
+    '기타': '기타',
+};
+const INCOME_KEYS = ['100만미만', '100-200만', '200-300만', '300-400만', '400만이상'];
+
+// 스코어링 가중치
+const WEIGHTS = {
+    smoking: 0.30,
+    gap: 0.25,
+    dropout: 0.15,
+    failure: 0.15,
+    scale: 0.15,
+};
+
+// ═══════════════════════════════════════════════════════════════
+// 유틸
+// ═══════════════════════════════════════════════════════════════
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function safeNum(v, fallback = 0) { return (v == null || isNaN(v)) ? fallback : Number(v); }
+function fmt(n, decimals = 0) {
+    if (n == null || isNaN(n)) return '-';
+    return Number(n).toLocaleString(undefined, { maximumFractionDigits: decimals, minimumFractionDigits: decimals });
+}
+function fmtPct(n, decimals = 1) {
+    if (n == null || isNaN(n)) return '-';
+    return Number(n).toFixed(decimals) + '%';
 }
 
-function renderTab5Population() {
-    const popResult = globalData.population;
-    if (!popResult || !popResult.data) return;
-
-    const data = popResult.data;  // 새로운 구조: {gu_name: '종로구', data: {...}}
-    const guName = popResult.gu_name || '지역';
-
-    const select = document.getElementById('select-dong');
-    select.innerHTML = '<option value="">동을 선택하세요</option>';
-
-    Object.keys(data).forEach(dong => {
-        const option = document.createElement('option');
-        option.value = dong;
-        option.textContent = dong;
-        select.appendChild(option);
-    });
+// min-max 정규화 (0~100)
+function minMaxNormalize(values) {
+    const nums = values.filter(v => v != null && !isNaN(v));
+    if (nums.length === 0) return values.map(() => 0);
+    const min = Math.min(...nums);
+    const max = Math.max(...nums);
+    if (max === min) return values.map(() => 50);
+    return values.map(v => (v == null || isNaN(v)) ? 0 : ((v - min) / (max - min)) * 100);
 }
 
-function renderPopulationPyramid() {
-    const dong = document.getElementById('select-dong').value;
-    if (!dong || !globalData.population) return;
+// ═══════════════════════════════════════════════════════════════
+// 데이터 로딩
+// ═══════════════════════════════════════════════════════════════
+async function loadTab5Data(districtName) {
+    const [data, analyze, stdRates] = await Promise.all([
+        fetchJSON(`${STATIC_BASE}/data/${districtName}.json`),
+        fetchJSON(`${STATIC_BASE}/health-survey/analyze/${districtName}.json`).catch(() => null),
+        fetchJSON(`${STATIC_BASE}/health-survey/standardized_rates.json`).catch(() => null),
+    ]);
 
-    const popResult = globalData.population;
-    if (!popResult || !popResult.data) return;
+    // 서울시 선택 시: population이 강남구 데이터로 잘못되어 있으므로
+    // 25개 자치구 population을 클라이언트에서 합산
+    if (districtName === '서울시') {
+        try {
+            const districtsList = await fetchJSON(`${STATIC_BASE}/districts.json`);
+            const guNames = (districtsList.districts || [])
+                .map(d => d.name)
+                .filter(n => n !== '서울시');
 
-    const popData = popResult.data[dong];
-    if (!popData) return;
+            // 각 자치구 파일 로드 (병렬)
+            const guDataList = await Promise.all(
+                guNames.map(name =>
+                    fetchJSON(`${STATIC_BASE}/data/${name}.json`).catch(() => null)
+                )
+            );
 
-    destroyChart('chart-population');
-    chartInstances['chart-population'] = new Chart(document.getElementById('chart-population'), {
-        type: 'bar',
-        data: {
-            labels: ['19-29세', '30-39세', '40-49세', '50-59세', '60-69세', '70세이상'],
-            datasets: [{
-                label: '인구',
-                data: [
-                    popData['19-29세'] || 0,
-                    popData['30-39세'] || 0,
-                    popData['40-49세'] || 0,
-                    popData['50-59세'] || 0,
-                    popData['60-69세'] || 0,
-                    popData['70세이상'] || 0
-                ],
-                backgroundColor: ['#1355C1', '#0D7C8E', '#2E7D32', '#F2A630', '#B86000', '#C0392B']
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                title: {
-                    display: true,
-                    text: dong + ' (총인구: ' + popData.총인구.toLocaleString() + '명, 고령화율: ' + popData.고령화율 + '%)'
-                }
+            // population 합산
+            const seoulTotal = aggregateSeoulPopulation(guDataList, guNames);
+            if (seoulTotal) {
+                data.population = seoulTotal;
             }
+        } catch (e) {
+            console.warn('서울시 population 합산 실패:', e);
         }
+    }
+
+    return { data, analyze, stdRates };
+}
+
+/** 25개 자치구 데이터를 받아 서울시 전체 population 집계 객체 생성 */
+function aggregateSeoulPopulation(guDataList, guNames) {
+    const AGE_FIELDS = ['19-29세', '30-39세', '40-49세', '50-59세', '60-69세', '70이상'];
+    const SIMPLE_FIELDS = ['총인구', '남', '여', '0-18세', '19-29세', '30-39세', '40-49세', '50-59세', '60-69세', '70세이상', '흡연주요연령(19-69세)', '추정흡연자_전체', '추정흡연자_남성', '추정흡연자_여성'];
+
+    // 서울시 전체 집계 오브젝트
+    const seoulTotal = {
+        '총인구': 0, '남': 0, '여': 0, '0-18세': 0,
+        '19-29세': 0, '30-39세': 0, '40-49세': 0, '50-59세': 0, '60-69세': 0, '70세이상': 0,
+        '흡연주요연령(19-69세)': 0, '고령화율': 0, '남성비율': 0,
+        '추정흡연자_전체': 0, '추정흡연자_남성': 0, '추정흡연자_여성': 0,
+        '연령대별_추정흡연자': {},
+    };
+    AGE_FIELDS.forEach(a => {
+        seoulTotal['연령대별_추정흡연자'][a] = {
+            '인구': 0, '남성인구': 0, '여성인구': 0,
+            '추정흡연자_전체': 0, '추정흡연자_남성': 0, '추정흡연자_여성': 0,
+            '적용흡연율_전체': 0, '적용흡연율_남성': 0, '적용흡연율_여성': 0,
+        };
+    });
+
+    // 동/자치구별 population 매핑 (동별 차트용)
+    const aggregatedData = {};
+
+    let count = 0;
+    guDataList.forEach((guData, idx) => {
+        if (!guData || !guData.population) return;
+        const guName = guNames[idx];
+        const guTotalKey = `${guData.population.gu_name}_전체`;
+        const guTotal = guData.population.data?.[guTotalKey];
+        if (!guTotal) return;
+        count++;
+
+        // 단순 합산 가능한 필드
+        SIMPLE_FIELDS.forEach(f => {
+            seoulTotal[f] = (seoulTotal[f] || 0) + safeNum(guTotal[f]);
+        });
+
+        // 연령대별 추정 흡연자 합산
+        const ageDetail = guTotal['연령대별_추정흡연자'] || {};
+        AGE_FIELDS.forEach(a => {
+            const src = ageDetail[a] || {};
+            const dst = seoulTotal['연령대별_추정흡연자'][a];
+            dst['인구'] += safeNum(src['인구']);
+            dst['남성인구'] += safeNum(src['남성인구']);
+            dst['여성인구'] += safeNum(src['여성인구']);
+            dst['추정흡연자_전체'] += safeNum(src['추정흡연자_전체']);
+            dst['추정흡연자_남성'] += safeNum(src['추정흡연자_남성']);
+            dst['추정흡연자_여성'] += safeNum(src['추정흡연자_여성']);
+        });
+
+        // 자치구 단위 데이터를 서울시 하위 그룹으로 저장 (동별 탭 대체)
+        aggregatedData[guName] = {
+            ...guTotal,
+            _isDistrict: true,
+        };
+    });
+
+    // 비율 계산
+    if (seoulTotal['총인구'] > 0) {
+        seoulTotal['고령화율'] = Math.round(seoulTotal['70세이상'] / seoulTotal['총인구'] * 1000) / 10;
+        seoulTotal['남성비율'] = Math.round(seoulTotal['남'] / seoulTotal['총인구'] * 1000) / 10;
+    }
+
+    // 연령대별 적용흡연율 재계산 (가중 평균)
+    AGE_FIELDS.forEach(a => {
+        const d = seoulTotal['연령대별_추정흡연자'][a];
+        if (d['인구'] > 0) d['적용흡연율_전체'] = Math.round(d['추정흡연자_전체'] / d['인구'] * 1000) / 10;
+        if (d['남성인구'] > 0) d['적용흡연율_남성'] = Math.round(d['추정흡연자_남성'] / d['남성인구'] * 1000) / 10;
+        if (d['여성인구'] > 0) d['적용흡연율_여성'] = Math.round(d['추정흡연자_여성'] / d['여성인구'] * 1000) / 10;
+    });
+
+    if (count === 0) return null;
+
+    // aggregatedData에 서울시_전체도 포함
+    aggregatedData['서울시_전체'] = seoulTotal;
+
+    return {
+        gu_name: '서울시',
+        data: aggregatedData,
+    };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 스코어링 엔진
+// ═══════════════════════════════════════════════════════════════
+
+/** 서울시 평균 현재흡연율 추출 */
+function getSeoulAvgSmoking(stdRates) {
+    try {
+        return stdRates?.seoul?.['현재흡연율']?.['전체']?.crude_rate || 14.0;
+    } catch { return 14.0; }
+}
+
+/** 부분점수 계산 (0~100) */
+function partial_Smoking(smokingRate, seoulAvg) {
+    if (smokingRate == null || isNaN(smokingRate)) return 0;
+    return clamp(smokingRate / seoulAvg * 50, 0, 100);
+}
+function partial_Gap(registrationRate) {
+    // 현실적 목표 등록률 5% 기준 (서울시 평균 ~3%, 구당 연간 ~1,400명 수용 가능)
+    if (registrationRate == null || isNaN(registrationRate)) return 50;
+    return clamp((1 - registrationRate / 5) * 100, 0, 100);
+}
+function partial_Dropout(dropoutRate) {
+    if (dropoutRate == null || isNaN(dropoutRate)) return 0;
+    return clamp(dropoutRate / 50 * 100, 0, 100);
+}
+function partial_Failure(successRate) {
+    if (successRate == null || isNaN(successRate)) return 50;
+    return clamp(100 - successRate, 0, 100);
+}
+function partial_Scale(scaleNorm) {
+    // 이미 0~100으로 정규화된 값
+    return clamp(scaleNorm, 0, 100);
+}
+
+/** 종합 점수 */
+function composeScore(p) {
+    return (
+        WEIGHTS.smoking  * (p.smoking  ?? 0) +
+        WEIGHTS.gap      * (p.gap      ?? 0) +
+        WEIGHTS.dropout  * (p.dropout  ?? 0) +
+        WEIGHTS.failure  * (p.failure  ?? 0) +
+        WEIGHTS.scale    * (p.scale    ?? 0)
+    );
+}
+
+// ─────────────────────────────────────────────────────────────
+// 연령대 스코어링
+// ─────────────────────────────────────────────────────────────
+function computeAgeScores({ data, analyze }, seoulAvg) {
+    const health = data.health_survey || {};
+    const reg = data.registration || {};
+    const success = data.success_rate || {};
+    const popData = data.population?.data || {};
+    const guName = data.population?.gu_name;
+    const guTotal = guName ? (popData[`${guName}_전체`] || {}) : {};
+    const ageEstSmoker = guTotal['연령대별_추정흡연자'] || {};
+
+    // 흡연율 원천: analyze의 by_age 우선, 없으면 health_survey
+    const analyzeSmoking = analyze?.['현재흡연율']?.['전체']?.by_age || {};
+    const fallbackSmoking = health['현재흡연율'] || {};
+
+    // 1차 scale 계산용 원시값
+    const estimatedArr = AGE_KEYS.map(k => ageEstSmoker[k]?.['추정흡연자_전체'] ?? null);
+    const scaleNormArr = minMaxNormalize(estimatedArr);
+
+    const groups = AGE_KEYS.map((ageKey, i) => {
+        // 흡연율
+        let smokingRate = null;
+        let n = null, cv = null;
+        const ageData = analyzeSmoking[ageKey]?.['전체'];
+        if (ageData && ageData.proportion != null) {
+            smokingRate = ageData.proportion;
+            n = ageData.n;
+            cv = ageData.cv;
+        } else if (fallbackSmoking[ageKey]?.['전체_%'] != null) {
+            smokingRate = fallbackSmoking[ageKey]['전체_%'];
+        }
+
+        // 등록자 수 (연령 매핑)
+        const regAgeKey = REG_AGE_MAP[ageKey] || ageKey;
+        const regRow = reg['연령']?.[regAgeKey] || {};
+        const registered = safeNum(regRow['총계']);
+        const dropouts = safeNum(regRow['중간종결']);
+        const dropoutRate = registered > 0 ? (dropouts / registered * 100) : 0;
+
+        // 추정 흡연자
+        const estimated = safeNum(estimatedArr[i]);
+        const registrationRate = estimated > 0 ? (registered / estimated * 100) : 0;
+
+        // 6개월 성공률
+        const successRate = safeNum(success[ageKey]?.['6개월']?.['성공률'], null);
+
+        // 부분 점수
+        const partials = {
+            smoking: partial_Smoking(smokingRate, seoulAvg),
+            gap: estimated > 0 ? partial_Gap(registrationRate) : 50,
+            dropout: partial_Dropout(dropoutRate),
+            failure: partial_Failure(successRate),
+            scale: partial_Scale(scaleNormArr[i]),
+        };
+        const score = composeScore(partials);
+
+        return {
+            axis: 'age',
+            key: ageKey,
+            name: `${ageKey}`,
+            score,
+            partials,
+            metrics: {
+                smokingRate,
+                registered,
+                estimated,
+                registrationRate,
+                dropoutRate,
+                dropouts,
+                successRate,
+                n, cv,
+            },
+            lowN: (n != null && n < 30) || (cv != null && cv > 30),
+        };
+    });
+
+    return groups;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 직업 스코어링
+// ─────────────────────────────────────────────────────────────
+function computeJobScores({ data, analyze }, seoulAvg) {
+    const reg = data.registration || {};
+    const analyzeSmoking = analyze?.['현재흡연율']?.['전체']?.by_job || {};
+    const healthJob = data.health_survey?.['현재흡연율'] || {};
+
+    // 직업별 "총인구"는 알 수 없으므로 등록자 수 기반 scale 사용
+    const registeredArr = JOB_KEYS.map(k => {
+        const regKey = REG_JOB_MAP[k] || k;
+        return safeNum(reg['직업']?.[regKey]?.['총계']);
+    });
+    const scaleNormArr = minMaxNormalize(registeredArr);
+
+    return JOB_KEYS.map((jobKey, i) => {
+        let smokingRate = null, n = null, cv = null;
+        const jobData = analyzeSmoking[jobKey];
+        if (jobData && jobData.proportion != null) {
+            smokingRate = jobData.proportion;
+            n = jobData.n;
+            cv = jobData.cv;
+        } else if (healthJob[jobKey]?.['전체_%'] != null) {
+            smokingRate = healthJob[jobKey]['전체_%'];
+        }
+
+        const registered = registeredArr[i];
+        const dropouts = safeNum(reg['직업']?.[REG_JOB_MAP[jobKey]]?.['중간종결']);
+        const dropoutRate = registered > 0 ? (dropouts / registered * 100) : 0;
+
+        // 직업별 추정 흡연자·등록률은 모집단 인구를 알 수 없어 NULL
+        const partials = {
+            smoking: partial_Smoking(smokingRate, seoulAvg),
+            gap: 50,  // 미측정 → 중간값
+            dropout: partial_Dropout(dropoutRate),
+            failure: 50,  // 직업별 성공률 데이터 없음
+            scale: partial_Scale(scaleNormArr[i]),
+        };
+        const score = composeScore(partials);
+
+        return {
+            axis: 'job',
+            key: jobKey,
+            name: jobKey,
+            score,
+            partials,
+            metrics: {
+                smokingRate,
+                registered,
+                dropouts,
+                dropoutRate,
+                n, cv,
+            },
+            lowN: (n != null && n < 30) || (cv != null && cv > 30),
+        };
     });
 }
 
+// ─────────────────────────────────────────────────────────────
+// 소득 스코어링
+// ─────────────────────────────────────────────────────────────
+function computeIncomeScores({ data, analyze }, seoulAvg) {
+    const analyzeSmoking = analyze?.['현재흡연율']?.['전체']?.by_income || {};
+    const healthInc = data.health_survey?.['현재흡연율'] || {};
+
+    // 소득별 n을 scale로 활용 (표본 수를 규모 proxy로)
+    const nArr = INCOME_KEYS.map(k => safeNum(analyzeSmoking[k]?.n));
+    const scaleNormArr = minMaxNormalize(nArr);
+
+    return INCOME_KEYS.map((incKey, i) => {
+        let smokingRate = null, n = null, cv = null;
+        const incData = analyzeSmoking[incKey];
+        if (incData && incData.proportion != null) {
+            smokingRate = incData.proportion;
+            n = incData.n;
+            cv = incData.cv;
+        } else if (healthInc[incKey]?.['전체_%'] != null) {
+            smokingRate = healthInc[incKey]['전체_%'];
+        }
+
+        const partials = {
+            smoking: partial_Smoking(smokingRate, seoulAvg),
+            gap: 50,
+            dropout: 0,
+            failure: 50,
+            scale: partial_Scale(scaleNormArr[i]),
+        };
+        const score = composeScore(partials);
+
+        return {
+            axis: 'income',
+            key: incKey,
+            name: incKey,
+            score,
+            partials,
+            metrics: {
+                smokingRate,
+                n, cv,
+            },
+            lowN: (n != null && n < 30) || (cv != null && cv > 30),
+        };
+    });
+}
+
+// ─────────────────────────────────────────────────────────────
+// 동별 스코어링 (자치구 선택 시)
+// ─────────────────────────────────────────────────────────────
+function computeDongScores({ data }, seoulAvg) {
+    const popData = data.population?.data || {};
+    const guName = data.population?.gu_name;
+    if (!guName) return [];
+    const guTotalKey = `${guName}_전체`;
+    const guTotal = popData[guTotalKey] || {};
+    const guPopulation = safeNum(guTotal['총인구'], 1);
+    const totalRegistered = safeNum(data.registration?.['전체']?.['총계']);
+
+    const dongs = Object.entries(popData)
+        .filter(([name]) => name !== guTotalKey)
+        .map(([name, dong]) => {
+            const population = safeNum(dong['총인구']);
+            const estimated = safeNum(dong['추정흡연자_전체']);
+            // 동별 등록자는 인구 비율로 단순 배분 (동별 실데이터 없음)
+            const estimatedRegistered = guPopulation > 0
+                ? Math.round(totalRegistered * population / guPopulation)
+                : 0;
+            const registrationRate = estimated > 0
+                ? (estimatedRegistered / estimated * 100)
+                : 0;
+            return {
+                name,
+                population,
+                estimated,
+                estimatedRegistered,
+                registrationRate,
+                elderly: safeNum(dong['고령화율']),
+                ageDetail: dong['연령대별_추정흡연자'] || {},
+            };
+        });
+
+    const estimatedArr = dongs.map(d => d.estimated);
+    const scaleNormArr = minMaxNormalize(estimatedArr);
+
+    return dongs.map((d, i) => {
+        // 동별 흡연율은 자치구 평균으로 대체
+        const guSmokingRate = safeNum(data.health_survey?.['현재흡연율']?.['전체']?.['전체_%'], seoulAvg);
+
+        const partials = {
+            smoking: partial_Smoking(guSmokingRate, seoulAvg),
+            gap: partial_Gap(d.registrationRate),
+            dropout: 0,
+            failure: 50,
+            scale: partial_Scale(scaleNormArr[i]),
+        };
+        const score = composeScore(partials);
+
+        return {
+            axis: 'dong',
+            key: d.name,
+            name: d.name,
+            score,
+            partials,
+            metrics: {
+                population: d.population,
+                estimated: d.estimated,
+                estimatedRegistered: d.estimatedRegistered,
+                registrationRate: d.registrationRate,
+                elderly: d.elderly,
+                smokingRate: guSmokingRate,
+                ageDetail: d.ageDetail,
+            },
+            lowN: false,
+        };
+    });
+}
+
+// ─────────────────────────────────────────────────────────────
+// 서울시 모드: 자치구별 스코어링
+// ─────────────────────────────────────────────────────────────
+function computeDistrictScoresForSeoul(stdRates, seoulAvg) {
+    if (!stdRates?.districts?.['현재흡연율']) return [];
+    const districts = Object.entries(stdRates.districts['현재흡연율']);
+
+    const rates = districts.map(([code, d]) => safeNum(d['전체']?.crude_rate));
+    const scaleArr = minMaxNormalize(rates);
+
+    return districts.map(([code, d], i) => {
+        const stdRate = safeNum(d['전체']?.std_rate);
+        const crudeRate = safeNum(d['전체']?.crude_rate);
+        const n = safeNum(d['전체']?.n);
+
+        const partials = {
+            smoking: partial_Smoking(stdRate, seoulAvg),
+            gap: 50,
+            dropout: 0,
+            failure: 50,
+            scale: partial_Scale(scaleArr[i]),
+        };
+        const score = composeScore(partials);
+
+        return {
+            axis: 'district',
+            key: code,
+            name: d.name || code,
+            score,
+            partials,
+            metrics: {
+                stdRate, crudeRate, n,
+            },
+            lowN: n < 100,
+        };
+    });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 메인 렌더 플로우
+// ═══════════════════════════════════════════════════════════════
 async function renderTab5Vulnerable() {
     try {
-        const response = await fetch('/api/analysis/vulnerable');
-        const result = await response.json();
-        const groups = result.vulnerable_groups || [];
+        const districtName = document.getElementById('districtSelect')?.value || '서울시';
+        tab5State.district = districtName;
 
-        // 데이터 상태 확인
-        const hasPopData = result.has_population_data;
-        const hasSuccessData = result.has_success_data;
+        // 데이터 로드
+        const bundle = await loadTab5Data(districtName);
+        tab5State.dataBundle = bundle;
+        tab5State.seoulAvgSmoking = getSeoulAvgSmoking(bundle.stdRates);
 
-        // 인구통계 데이터 누락 경고 표시
-        const warningContainer = document.getElementById('vulnerable-warning');
-        if (!hasPopData) {
-            if (warningContainer) {
-                warningContainer.innerHTML = `
-                    <div class="bg-yellow-100 border-l-4 border-yellow-500 p-4 rounded">
-                        <div class="flex items-start">
-                            <span class="text-2xl mr-3"></span>
-                            <div class="flex-1">
-                                <h4 class="font-bold text-yellow-800 mb-1">인구통계 데이터 누락 - 제한적 분석</h4>
-                                <p class="text-sm text-yellow-700 mb-2">
-                                    <strong>행안부 인구통계 데이터</strong>가 시스템에 준비되지 않아 정량적 분석이 제한됩니다.
-                                </p>
-                                <div class="grid grid-cols-2 gap-2 text-xs text-yellow-600 mb-2">
-                                    <div>추정 흡연자 수 계산 불가</div>
-                                    <div>등록률 분석 불가</div>
-                                    <div>미충족 수요 계산 불가</div>
-                                    <div>동별 취약군 순위 불가</div>
-                                </div>
-                                <p class="text-xs text-yellow-800 mt-2 font-medium">
-                                    완전한 분석을 위해 서버의 <strong>data/자치구명/</strong> 폴더에 인구통계 파일을 준비해주세요.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }
-        } else if (warningContainer) {
-            warningContainer.innerHTML = `
-                <div class="bg-green-100 border-l-4 border-green-500 p-3 rounded">
-                    <div class="flex items-center">
-                        <span class="text-xl mr-2"></span>
-                        <div class="text-sm text-green-800">
-                            <strong>전체 데이터 로딩 완료</strong> - 정량적 근거 기반 분석이 가능합니다.
-                        </div>
-                    </div>
-                </div>
-            `;
+        // 스코어링
+        const scores = {
+            age: computeAgeScores(bundle, tab5State.seoulAvgSmoking),
+            job: computeJobScores(bundle, tab5State.seoulAvgSmoking),
+            income: computeIncomeScores(bundle, tab5State.seoulAvgSmoking),
+            dong: [],
+        };
+
+        if (districtName === '서울시') {
+            // 서울시 선택 시: 동별 대신 자치구별 비교
+            scores.dong = computeDistrictScoresForSeoul(bundle.stdRates, tab5State.seoulAvgSmoking);
+        } else {
+            scores.dong = computeDongScores(bundle, tab5State.seoulAvgSmoking);
         }
 
-        const urgent = groups.filter(g => g.유형 === '즉시개입');
-        const approach = groups.filter(g => g.유형 === '접근강화');
-        const maintain = groups.filter(g => g.유형 === '유지관리');
+        tab5State.scores = scores;
 
-        // 강화된 카드 렌더링 함수
-        function renderVulnerableCard(g) {
-            const hasPopData = g.추정흡연자 > 0;
-            const urgencyClass = g.긴급도점수 > 100 ? 'red' : g.긴급도점수 > 50 ? 'orange' : 'yellow';
+        // [1] KPI 스트립
+        renderKPIStrip(bundle, scores, districtName);
 
-            let html = `<div class="border-l-4 border-${urgencyClass}-500 bg-white p-4 rounded shadow-sm mb-3">`;
-            html += `<div class="flex justify-between items-start mb-2">`;
-            html += `<h4 class="font-bold text-lg">${g.대상}</h4>`;
-            html += `<span class="text-xs px-2 py-1 rounded bg-${urgencyClass}-100 text-${urgencyClass}-800">긴급도 ${g.긴급도점수}</span>`;
-            html += `</div>`;
+        // [2] TOP5 카드
+        renderTop5Cards(scores);
 
-            if (hasPopData) {
-                html += `<div class="grid grid-cols-2 gap-2 text-sm mb-3 bg-gray-50 p-3 rounded">`;
-                html += `<div><span class="text-gray-600">추정 흡연자:</span> <strong class="text-blue-700">${g.추정흡연자.toLocaleString()}명</strong></div>`;
-                html += `<div><span class="text-gray-600">현재 등록:</span> <strong class="${g.등록률 < 5 ? 'text-red-600' : 'text-green-600'}">${g.등록자수.toLocaleString()}명 (${g.등록률}%)</strong></div>`;
-                html += `<div><span class="text-gray-600">미충족 수요:</span> <strong class="text-red-600">${(g.미충족수요 || 0).toLocaleString()}명</strong></div>`;
-                html += `<div><span class="text-gray-600">등록 목표:</span> <strong class="text-indigo-600">${(g.등록목표 || 0).toLocaleString()}명 (10%)</strong></div>`;
+        // [3] 차원별 차트
+        renderDimensionChart(tab5State.dimension);
 
-                if (g.잠재등록가능) {
-                    html += `<div class="col-span-2"><span class="text-gray-600">잠재 등록 가능:</span> <strong class="text-green-600">${g.잠재등록가능.toLocaleString()}명</strong>`;
-                    html += ` <span class="text-xs text-gray-500">(금연시도율 ${g.금연시도율}%, 계획자율 ${g.금연계획율}%)</span></div>`;
-                }
-                html += `</div>`;
-            }
-            if (g.중간종결수) {
-                html += '<div class="col-span-2"><span class="text-gray-600">중간종결 위험:</span> <strong class="text-red-600">' + g.중간종결수.toLocaleString() + '명</strong>';
-                html += ' <span class="text-xs text-gray-500">(' + g.중간종결률 + '%)</span></div>';
-            }
-            html += '<div class="col-span-2"><span class="text-gray-600">예상 성공률:</span> <strong class="text-green-700">' + g.예상성공률 + '%</strong>';
-            if (g.예상성공률 > 50) html += ' <span class="text-xs text-green-600">높음</span>';
-            html += '</div>';
+        // [3-1] 히트맵 (동별 탭일 때만 + 자치구 선택시)
+        renderHeatmapIfNeeded();
 
-            // 개입 전략 표시
-            if (g.개입전략) {
-                const strategyColors = {
-                    '표준프로그램': 'green',
-                    '상담+보조제': 'blue',
-                    '집중관리+보조제+행동요법': 'red'
-                };
-                const color = strategyColors[g.개입전략] || 'gray';
-                html += `<div class="col-span-2"><span class="text-gray-600">권장 전략:</span> `;
-                html += `<span class="text-xs px-2 py-1 rounded bg-${color}-100 text-${color}-800 font-medium">${g.개입전략}</span></div>`;
-            }
-            html += `</div>`;
-
-            if (g.취약원인 && g.취약원인.length > 0) {
-                html += `<div class="mb-3">`;
-                html += `<h5 class="text-sm font-bold text-gray-700 mb-1">취약 원인:</h5>`;
-                html += `<ul class="list-disc list-inside text-sm text-gray-600">`;
-                g.취약원인.forEach(c => html += `<li>${c}</li>`);
-                html += `</ul></div>`;
-            }
-
-            html += `<div class="bg-blue-50 p-3 rounded">`;
-            html += `<h5 class="text-sm font-bold text-blue-800 mb-1">추천 접근 전략:</h5>`;
-            html += `<ul class="list-disc list-inside text-sm text-blue-700">`;
-            if (g.추천전략 && g.추천전략.length > 0) {
-                g.추천전략.forEach(s => html += `<li>${s}</li>`);
-            } else if (g.제언) {
-                html += `<li>${g.제언}</li>`;
-            }
-            html += `</ul></div>`;
-
-            html += `</div>`;
-            return html;
-        }
-
-        document.getElementById('vulnerable-urgent').innerHTML = urgent.length > 0
-            ? urgent.map(renderVulnerableCard).join('')
-            : '<p class="text-gray-500 text-center py-8">즉시 개입이 필요한 취약군 없음</p>';
-
-        document.getElementById('vulnerable-approach').innerHTML = approach.length > 0
-            ? approach.map(renderVulnerableCard).join('')
-            : '<p class="text-gray-500 text-center py-8">해당 그룹 없음</p>';
-
-        document.getElementById('vulnerable-maintain').innerHTML = maintain.length > 0
-            ? maintain.map(renderVulnerableCard).join('')
-            : '<p class="text-gray-500 text-center py-8">유지관리 대상 없음</p>';
-
-        // 전체 요약
-        let summaryHtml = '<div class="mb-4 p-4 bg-blue-50 rounded-lg">';
-        summaryHtml += '<h4 class="font-bold text-lg mb-2">분석 요약</h4>';
-        summaryHtml += '<div class="grid grid-cols-3 gap-4 text-sm">';
-        summaryHtml += '<div class="text-center"><div class="text-3xl font-bold text-red-600">' + urgent.length + '</div><div class="text-gray-600">즉시개입</div></div>';
-        summaryHtml += '<div class="text-center"><div class="text-3xl font-bold text-yellow-600">' + approach.length + '</div><div class="text-gray-600">접근강화</div></div>';
-        summaryHtml += '<div class="text-center"><div class="text-3xl font-bold text-green-600">' + maintain.length + '</div><div class="text-gray-600">유지관리</div></div>';
-        summaryHtml += '</div></div>';
-
-        summaryHtml += '<div class="space-y-3"><h4 class="font-bold text-lg mb-3">우선순위별 사업 제언 (긴급도 순)</h4>';
-        groups.slice(0, 10).forEach((g, i) => {
-            const colorMap = { '높음': 'red', '중간': 'yellow', '낮음': 'green' };
-            const color = colorMap[g.우선순위] || 'gray';
-
-            summaryHtml += `<div class="border-l-4 border-${color}-500 pl-4 py-3 bg-white rounded shadow-sm">`;
-            summaryHtml += `<div class="flex items-start justify-between"><div class="flex-1">`;
-            summaryHtml += `<div class="flex items-center gap-2 mb-1">`;
-            summaryHtml += `<span class="font-bold text-lg">${i + 1}</span>`;
-            summaryHtml += `<span class="font-bold">${g.대상}</span>`;
-            summaryHtml += `<span class="text-xs px-2 py-1 rounded bg-${color}-100 text-${color}-800">${g.우선순위}</span>`;
-            summaryHtml += `<span class="text-xs text-gray-500">긴급도: ${g.긴급도점수}</span></div>`;
-            summaryHtml += `<div class="text-sm text-gray-700 mt-2">${g.제언}</div>`;
-
-            if (g.추정흡연자 > 0) {
-                if (g.등록목표) summaryHtml += '<span>목표: ' + g.등록목표 + '명</span>';
-                summaryHtml += '</div>';
-            }
-            summaryHtml += '</div></div></div>';
-        });
-        summaryHtml += '</div>';
-
-        document.getElementById('suggestions').innerHTML = summaryHtml;
-
-        // 차트 렌더링
-        await renderVulnerableCharts(groups, hasPopData);
-
-        // 분기별 실행 계획 생성
-        renderQuarterlyPlan(groups);
+        // [4] 인사이트
+        renderInsights(bundle, scores, districtName);
 
     } catch (error) {
-        console.error('취약군 분석 실패:', error);
-        document.getElementById('vulnerable-urgent').innerHTML =
-            '<p class="text-red-500">데이터 로딩 실패. 서버 data/ 폴더에 모든 분석용 엑셀 파일이 정상적으로 존재하는지 확인하세요.</p>';
+        console.error('Tab5 렌더링 실패:', error);
+        const kpi = document.getElementById('tab5-kpi-strip');
+        if (kpi) kpi.innerHTML = '<p class="text-red-500 col-span-5">데이터 로딩 실패: ' + error.message + '</p>';
     }
 }
 
-// 취약군 차트 렌더링
-async function renderVulnerableCharts(groups, hasPopData) {
-    // 1. 취약군 유형별 분포 (원형 차트)
-    const urgent = groups.filter(g => g.유형 === '즉시개입').length;
-    const approach = groups.filter(g => g.유형 === '접근강화').length;
-    const maintain = groups.filter(g => g.유형 === '유지관리').length;
+// ─────────────────────────────────────────────────────────────
+// [1] KPI 스트립
+// ─────────────────────────────────────────────────────────────
+function renderKPIStrip(bundle, scores, districtName) {
+    const { data } = bundle;
+    const popData = data.population?.data || {};
+    const guName = data.population?.gu_name;
+    const guTotal = guName ? (popData[`${guName}_전체`] || {}) : {};
 
-    destroyChart('chart-vulnerable-distribution');
-    chartInstances['chart-vulnerable-distribution'] = new Chart(
-        document.getElementById('chart-vulnerable-distribution'), {
-        type: 'doughnut',
-        data: {
-            labels: ['즉시개입', '접근강화', '유지관리'],
-            datasets: [{
-                data: [urgent, approach, maintain],
-                backgroundColor: ['#C0392B', '#B86000', '#1E7E34'],
-                borderWidth: 2,
-                borderColor: '#fff'
-            }]
+    // 1. 추정 흡연자
+    const estimatedSmokers = safeNum(guTotal['추정흡연자_전체']);
+
+    // 2. 총 등록자
+    const totalRegistered = safeNum(data.registration?.['전체']?.['총계']);
+
+    // 3. 등록률
+    const registrationRate = estimatedSmokers > 0
+        ? (totalRegistered / estimatedSmokers * 100)
+        : 0;
+
+    // 4. 6개월 성공률
+    const successRate = safeNum(data.success_rate?.['전체']?.['6개월']?.['성공률']);
+
+    // 5. 고위험 그룹 수 (점수 70 이상)
+    const allGroups = [...scores.age, ...scores.job, ...scores.income, ...scores.dong];
+    const highRiskCount = allGroups.filter(g => g.score >= 70 && !g.lowN).length;
+
+    const cells = [
+        {
+            label: '추정 흡연자',
+            value: fmt(estimatedSmokers),
+            unit: '명',
+            sub: districtName + ' 19세 이상',
         },
+        {
+            label: '총 등록자',
+            value: fmt(totalRegistered),
+            unit: '명',
+            sub: '금연사업 등록 기준',
+        },
+        {
+            label: '등록률',
+            value: fmtPct(registrationRate, 1).replace('%', ''),
+            unit: '%',
+            sub: '추정 흡연자 대비',
+        },
+        {
+            label: '6개월 성공률',
+            value: fmtPct(successRate, 1).replace('%', ''),
+            unit: '%',
+            sub: '등록자 대비 6개월 유지',
+        },
+        {
+            label: '고위험 그룹',
+            value: fmt(highRiskCount),
+            unit: '개',
+            sub: '취약도 점수 70 이상',
+        },
+    ];
+
+    const container = document.getElementById('tab5-kpi-strip');
+    if (!container) return;
+    container.innerHTML = cells.map(c => `
+        <div class="kpi-strip__cell">
+            <div class="kpi-strip__header">
+                <div class="kpi-strip__label">${c.label}</div>
+            </div>
+            <div class="kpi-strip__body">
+                <div class="kpi-strip__value">${c.value}<span class="kpi-strip__unit">${c.unit}</span></div>
+                <div class="kpi-strip__sub">${c.sub}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
+// ─────────────────────────────────────────────────────────────
+// [2] TOP5 카드
+// ─────────────────────────────────────────────────────────────
+function renderTop5Cards(scores) {
+    // 모든 차원 통합 후 lowN 제외, 점수 내림차순
+    const allGroups = [
+        ...scores.age.map(g => ({ ...g, axisLabel: '연령대' })),
+        ...scores.job.map(g => ({ ...g, axisLabel: '직업' })),
+        ...scores.income.map(g => ({ ...g, axisLabel: '소득' })),
+        ...scores.dong.map(g => ({ ...g, axisLabel: g.axis === 'district' ? '자치구' : '동' })),
+    ]
+    .filter(g => !g.lowN && g.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5);
+
+    const partialLabels = {
+        smoking: '흡연율',
+        gap: '미충족',
+        dropout: '중도이탈',
+        failure: '성공저조',
+        scale: '규모',
+    };
+
+    const container = document.getElementById('tab5-top5-cards');
+    if (!container) return;
+
+    if (allGroups.length === 0) {
+        container.innerHTML = '<p class="text-gray-500 col-span-5 text-center py-8">분석 가능한 그룹이 없습니다.</p>';
+        return;
+    }
+
+    container.innerHTML = allGroups.map((g, idx) => {
+        const lvlClass = `vuln-card--lvl${idx + 1}`;
+        const partials = Object.entries(partialLabels).map(([k, label]) => {
+            const v = g.partials[k] || 0;
+            return `
+                <div class="vuln-card__partial">
+                    <span class="vuln-card__partial-label">${label}</span>
+                    <div class="vuln-card__partial-bar"><div class="vuln-card__partial-fill" style="width:${clamp(v, 0, 100)}%"></div></div>
+                    <span class="vuln-card__partial-value">${Math.round(v)}</span>
+                </div>`;
+        }).join('');
+
+        // 메타 정보 (축별 차별화)
+        let metaHtml = '';
+        const m = g.metrics;
+        if (g.axis === 'age') {
+            metaHtml = `
+                <strong>${fmt(m.registered)}</strong>명 등록 /
+                추정 <strong>${fmt(m.estimated)}</strong>명
+                (등록률 ${fmtPct(m.registrationRate, 1)})<br>
+                흡연율 ${fmtPct(m.smokingRate)}, 중간종결 ${fmtPct(m.dropoutRate)}
+            `;
+        } else if (g.axis === 'job') {
+            metaHtml = `
+                <strong>${fmt(m.registered)}</strong>명 등록<br>
+                흡연율 ${fmtPct(m.smokingRate)}
+                ${m.n ? ` · N=${fmt(m.n)}` : ''}
+            `;
+        } else if (g.axis === 'income') {
+            metaHtml = `
+                흡연율 ${fmtPct(m.smokingRate)}
+                ${m.n ? ` · N=${fmt(m.n)}` : ''}
+            `;
+        } else if (g.axis === 'dong') {
+            metaHtml = `
+                인구 <strong>${fmt(m.population)}</strong>명 /
+                추정 <strong>${fmt(m.estimated)}</strong>명<br>
+                등록 약 ${fmt(m.estimatedRegistered)}명 (${fmtPct(m.registrationRate, 1)})
+            `;
+        } else if (g.axis === 'district') {
+            metaHtml = `
+                표준화 흡연율 <strong>${fmtPct(m.stdRate)}</strong><br>
+                조율 ${fmtPct(m.crudeRate)} · N=${fmt(m.n)}
+            `;
+        }
+
+        return `
+            <div class="vuln-card ${lvlClass}">
+                <span class="vuln-card__rank">TOP ${idx + 1} · ${g.axisLabel}</span>
+                <div class="vuln-card__title">${g.name}</div>
+                <div class="vuln-card__score">
+                    <span class="vuln-card__score-value">${Math.round(g.score)}</span>
+                    <span class="vuln-card__score-unit">/ 100</span>
+                </div>
+                <div class="vuln-card__partials">${partials}</div>
+                <div class="vuln-card__meta">${metaHtml}</div>
+            </div>
+        `;
+    }).join('');
+}
+
+// ─────────────────────────────────────────────────────────────
+// [3] 차원별 차트
+// ─────────────────────────────────────────────────────────────
+function switchDimension(dim) {
+    tab5State.dimension = dim;
+    document.querySelectorAll('.dim-tab').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.dim === dim);
+    });
+    renderDimensionChart(dim);
+    renderHeatmapIfNeeded();
+}
+
+function renderDimensionChart(dim) {
+    const scores = tab5State.scores;
+    if (!scores) return;
+    const groups = scores[dim] || [];
+
+    // 제목
+    const titleMap = {
+        age: '연령대별 취약도',
+        job: '직업군별 취약도',
+        income: '소득구간별 취약도',
+        dong: tab5State.district === '서울시' ? '자치구별 취약도' : '행정동별 취약도',
+    };
+    const titleEl = document.getElementById('tab5-dim-title');
+    if (titleEl) titleEl.textContent = titleMap[dim] || '차원별 취약도';
+
+    destroyChart('chart-dimension');
+
+    // 점수 내림차순
+    const sorted = [...groups].sort((a, b) => b.score - a.score);
+    // 동/자치구는 상위 15개만
+    const display = (dim === 'dong') ? sorted.slice(0, 15) : sorted;
+
+    if (display.length === 0) {
+        return;
+    }
+
+    const labels = display.map(g => g.name + (g.lowN ? ' *' : ''));
+    const scoreData = display.map(g => Math.round(g.score * 10) / 10);
+
+    // 부분 점수별 색상
+    const partialDatasets = [
+        { key: 'smoking', label: '흡연율',   color: '#C0392B' },
+        { key: 'gap',     label: '미충족',   color: '#E06C00' },
+        { key: 'dropout', label: '중도이탈', color: '#B86000' },
+        { key: 'failure', label: '성공저조', color: '#8A5A00' },
+        { key: 'scale',   label: '규모',     color: '#1355C1' },
+    ];
+
+    // 가중 적용된 부분 점수 stacked
+    const weightMap = WEIGHTS;
+    const datasets = partialDatasets.map(pd => ({
+        label: pd.label,
+        data: display.map(g => Math.round((g.partials[pd.key] || 0) * weightMap[pd.key] * 10) / 10),
+        backgroundColor: pd.color,
+        borderWidth: 0,
+        stack: 'total',
+    }));
+
+    const ctx = document.getElementById('chart-dimension');
+    if (!ctx) return;
+
+    chartInstances['chart-dimension'] = new Chart(ctx, {
+        type: 'bar',
+        data: { labels, datasets },
         options: {
+            indexAxis: 'y',
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
                 legend: {
-                                position: 'bottom',
-                                labels: {
-                                    font: { size: 14, weight: 'bold' },
-                                    padding: 20
-                                }
-                            },
-                datalabels: {
-                    color: '#fff',
-                    font: { weight: 'bold', size: 16 },
-                    formatter: (value, ctx) => {
-                        const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
-                        const pct = ((value / total) * 100).toFixed(0);
-                        return value + '개\n(' + pct + '%)';
-                    }
-                }
-            }
-        }
-    });
-
-    // 2. 동별 취약군 순위 (막대 차트) - 인구통계 데이터가 있을 때만
-    if (hasPopData) {
-        try {
-            const response = await fetch('/api/analysis/dong-ranking');
-            const result = await response.json();
-            const rankings = result.dong_rankings || [];
-
-            // 상위 10개 동만 표시
-            const top10 = rankings.slice(0, 10);
-
-            destroyChart('chart-dong-ranking');
-            chartInstances['chart-dong-ranking'] = new Chart(
-                document.getElementById('chart-dong-ranking'), {
-                type: 'bar',
-                data: {
-                    labels: top10.map(d => d.동명),
-                    datasets: [{
-                        label: '취약도 점수',
-                        data: top10.map(d => d.취약도점수),
-                        backgroundColor: top10.map((_, i) => {
-                            if (i < 3) return '#C0392B';  // 상위 3개 빨강
-                            if (i < 7) return '#B86000';  // 4-7위 주황
-                            return '#1E7E34';  // 8-10위 녹색
-                        }),
-                        borderWidth: 1
-                    }]
+                    position: 'top',
+                    align: 'end',
+                    labels: { boxWidth: 12, font: { size: 11, weight: '600' }, padding: 12 },
                 },
-                options: {
-                    indexAxis: 'y',
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: { display: false },
-                        datalabels: {
-                            color: '#fff',
-                            font: { weight: 'bold', size: 11 },
-                            anchor: 'end',
-                            align: 'start',
-                            formatter: (value) => Math.round(value)
+                datalabels: { display: false },
+                tooltip: {
+                    callbacks: {
+                        title: (items) => {
+                            const idx = items[0]?.dataIndex;
+                            const g = display[idx];
+                            if (!g) return '';
+                            return g.name + ' (종합 ' + Math.round(g.score) + '점)';
                         },
-                        tooltip: {
-                            callbacks: {
-                                afterLabel: (ctx) => {
-                                    const d = top10[ctx.dataIndex];
-                                    return [
-                                        '추정 흡연자: ' + d.추정흡연자.toLocaleString() + '명',
-                                        '등록률: ' + d.등록률 + '%',
-                                        '미충족 수요: ' + d.미충족수요.toLocaleString() + '명'
-                                    ];
-                                }
+                        label: (item) => {
+                            const raw = item.raw;
+                            return `${item.dataset.label}: ${raw}점 (기여도)`;
+                        },
+                        afterBody: (items) => {
+                            const idx = items[0]?.dataIndex;
+                            const g = display[idx];
+                            if (!g) return '';
+                            const lines = [];
+                            const m = g.metrics;
+                            if (g.axis === 'age') {
+                                lines.push(`등록 ${fmt(m.registered)}명 / 추정 ${fmt(m.estimated)}명`);
+                                lines.push(`등록률 ${fmtPct(m.registrationRate, 1)} · 흡연율 ${fmtPct(m.smokingRate)}`);
+                            } else if (g.axis === 'job') {
+                                lines.push(`등록 ${fmt(m.registered)}명 · 흡연율 ${fmtPct(m.smokingRate)}`);
+                            } else if (g.axis === 'income') {
+                                lines.push(`흡연율 ${fmtPct(m.smokingRate)} · N=${fmt(m.n)}`);
+                            } else if (g.axis === 'dong') {
+                                lines.push(`인구 ${fmt(m.population)}명 / 추정 ${fmt(m.estimated)}명`);
+                                lines.push(`등록률(추정) ${fmtPct(m.registrationRate, 1)}`);
+                            } else if (g.axis === 'district') {
+                                lines.push(`표준화 흡연율 ${fmtPct(m.stdRate)} · N=${fmt(m.n)}`);
                             }
-                        }
-                    },
-                    layout: { padding: { top: 30, right: 20, left: 10, bottom: 10 } },
-                    scales: {
-                        x: {
-                            beginAtZero: true,
-                            title: { display: true, text: '취약도 점수' }
+                            if (g.lowN) lines.push('※ 표본 부족 (n<30 또는 cv>30)');
+                            return lines;
                         }
                     }
                 }
-            });
-        } catch (error) {
-            console.error('동별 순위 차트 렌더링 실패:', error);
-        }
-    } else {
-        // 인구통계 데이터 없을 때 안내 메시지
-        const canvas = document.getElementById('chart-dong-ranking');
-        const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.font = '16px sans-serif';
-        ctx.fillStyle = '#6B7280';
-        ctx.textAlign = 'center';
-        ctx.fillText('서버에 인구통계 데이터가 존재하면', canvas.width / 2, canvas.height / 2 - 20);
-        ctx.fillText('동별 취약군 순위를 확인할 수 있습니다.', canvas.width / 2, canvas.height / 2 + 10);
-    }
-
-    // 3. 히트맵 렌더링
-    if (hasPopData) {
-        await renderHeatmap();
-    }
+            },
+            layout: { padding: { top: 10, right: 30, left: 10, bottom: 10 } },
+            scales: {
+                x: {
+                    beginAtZero: true,
+                    max: 100,
+                    stacked: true,
+                    title: { display: true, text: '취약도 종합 점수 (0~100)', font: { size: 11 } },
+                    grid: { color: 'rgba(0,0,0,0.06)' },
+                    ticks: { font: { size: 11 } },
+                },
+                y: {
+                    stacked: true,
+                    grid: { display: false },
+                    ticks: { font: { size: 11, weight: '500' } },
+                },
+            },
+        },
+    });
 }
 
-// 히트맵 렌더링
-async function renderHeatmap() {
-    try {
-        const response = await fetch('/api/analysis/heatmap');
-        const result = await response.json();
-        const data = result.heatmap_data || [];
-        const ageGroups = result.age_groups || [];
+// ─────────────────────────────────────────────────────────────
+// [3-1] 히트맵 (동별 + 자치구 선택 시)
+// ─────────────────────────────────────────────────────────────
+function renderHeatmapIfNeeded() {
+    const panel = document.getElementById('tab5-heatmap-panel');
+    if (!panel) return;
 
-        if (data.length === 0) {
-            document.getElementById('heatmap-container').innerHTML =
-                '<p class="text-gray-500 text-center py-4">히트맵 데이터가 없습니다.</p>';
-            return;
-        }
+    const showHeatmap = tab5State.dimension === 'dong' && tab5State.district !== '서울시';
+    panel.classList.toggle('hidden', !showHeatmap);
+    if (!showHeatmap) return;
 
-        // 최대값 계산 (색상 스케일링용)
-        let maxValue = 0;
-        data.forEach(row => {
-            ageGroups.forEach(age => {
-                const val = row[age] || 0;
-                if (val > maxValue) maxValue = val;
-            });
-        });
-
-        // 색상 함수
-        function getHeatColor(value) {
-            if (value === 0) return '#F0F2F7';  // bg-body
-            const ratio = value / maxValue;
-            if (ratio > 0.7) return '#C0392B';  // --danger
-            if (ratio > 0.5) return '#B86000';  // --warning
-            if (ratio > 0.3) return '#F2A630';  // amber
-            if (ratio > 0.1) return '#1E7E34';  // --success
-            return '#A8D5BA';  // 연녹색
-        }
-
-        // 테이블 생성
-        let html = '<table class="w-full text-sm border-collapse">';
-        html += '<thead><tr class="bg-gray-100">';
-        html += '<th class="border p-2 font-bold sticky left-0 bg-gray-100 z-10">동명</th>';
-        ageGroups.forEach(age => {
-            html += '<th class="border p-2 font-bold text-center">' + age + '</th>';
-        });
-        html += '<th class="border p-2 font-bold text-center bg-blue-50">총점</th>';
-        html += '</tr></thead><tbody>';
-
-        data.forEach((row, idx) => {
-            html += '<tr class="' + (idx % 2 === 0 ? 'bg-white' : 'bg-gray-50') + '">';
-            html += '<td class="border p-2 font-medium sticky left-0 ' + (idx % 2 === 0 ? 'bg-white' : 'bg-gray-50') + ' z-10">' + row.동명 + '</td>';
-
-            ageGroups.forEach(age => {
-                const value = row[age] || 0;
-                const bgColor = getHeatColor(value);
-                const textColor = value > maxValue * 0.5 ? '#ffffff' : '#000000';
-                html += '<td class="border p-2 text-center font-medium" style="background-color: ' + bgColor + '; color: ' + textColor + '">';
-                html += value > 0 ? Math.round(value) : '-';
-                html += '</td>';
-            });
-
-            const totalColor = getHeatColor(row.총취약도);
-            const totalTextColor = row.총취약도 > maxValue * 0.5 ? '#ffffff' : '#000000';
-            html += '<td class="border p-2 text-center font-bold bg-blue-100" style="background-color: ' + totalColor + '; color: ' + totalTextColor + '">';
-            html += Math.round(row.총취약도);
-            html += '</td>';
-
-            html += '</tr>';
-        });
-
-        html += '</tbody></table>';
-
-        // 범례 추가
-        html += '<div class="mt-4 flex items-center justify-center gap-4 text-xs">';
-        html += '<span class="font-medium">취약도:</span>';
-        html += '<div class="flex items-center gap-1"><div class="w-4 h-4 rounded-sm" style="background-color: #A8D5BA"></div><span>낮음</span></div>';
-        html += '<div class="flex items-center gap-1"><div class="w-4 h-4 rounded-sm" style="background-color: #1E7E34"></div></div>';
-        html += '<div class="flex items-center gap-1"><div class="w-4 h-4 rounded-sm" style="background-color: #F2A630"></div></div>';
-        html += '<div class="flex items-center gap-1"><div class="w-4 h-4 rounded-sm" style="background-color: #B86000"></div></div>';
-        html += '<div class="flex items-center gap-1"><div class="w-4 h-4 rounded-sm" style="background-color: #C0392B"></div><span>높음</span></div>';
-        html += '</div>';
-
-        document.getElementById('heatmap-container').innerHTML = html;
-
-    } catch (error) {
-        console.error('히트맵 렌더링 실패:', error);
-        document.getElementById('heatmap-container').innerHTML =
-            '<p class="text-red-500 text-center py-4">히트맵 로딩 실패</p>';
-    }
+    renderDongAgeHeatmap();
 }
 
-// 분기별 실행 계획 자동 생성
-function renderQuarterlyPlan(groups) {
-    if (!groups || groups.length === 0) {
-        document.getElementById('quarterly-plan').innerHTML =
-            '<p class="text-gray-500 col-span-4 text-center py-4">분석 데이터가 부족합니다.</p>';
+function renderDongAgeHeatmap() {
+    const scores = tab5State.scores?.dong || [];
+    if (scores.length === 0) return;
+
+    // 상위 15개 동
+    // 히트맵은 전체 동 표시 (합계 정합성 보장)
+    const sorted = [...scores].sort((a, b) => b.score - a.score);
+
+    // 최대값 계산 (정규화용)
+    let maxVal = 0;
+    sorted.forEach(d => {
+        AGE_KEYS.forEach(ag => {
+            const v = safeNum(d.metrics.ageDetail?.[ag]?.['추정흡연자_전체']);
+            if (v > maxVal) maxVal = v;
+        });
+    });
+    if (maxVal === 0) maxVal = 1;
+
+    function getColor(v) {
+        if (v === 0) return '#F0F2F7';
+        const ratio = v / maxVal;
+        if (ratio > 0.75) return '#C0392B';
+        if (ratio > 0.55) return '#E06C00';
+        if (ratio > 0.35) return '#F2A630';
+        if (ratio > 0.15) return '#7BC06B';
+        return '#C8E4C1';
+    }
+
+    let html = '<table class="w-full text-sm border-collapse">';
+    html += '<thead><tr><th class="border p-2 font-bold sticky left-0 bg-white z-10 text-left">행정동</th>';
+    AGE_KEYS.forEach(ag => html += `<th class="border p-2 text-center font-bold">${ag}</th>`);
+    html += '<th class="border p-2 text-center font-bold" style="background:#F0F4FA">합계</th></tr></thead><tbody>';
+
+    sorted.forEach(d => {
+        html += `<tr><td class="border p-2 font-medium sticky left-0 bg-white z-10">${d.name}</td>`;
+        let rowTotal = 0;
+        AGE_KEYS.forEach(ag => {
+            const v = safeNum(d.metrics.ageDetail?.[ag]?.['추정흡연자_전체']);
+            rowTotal += v;
+            const bg = getColor(v);
+            const textColor = (v / maxVal) > 0.55 ? '#ffffff' : '#1A2642';
+            html += `<td class="border p-2 text-center font-medium" style="background:${bg};color:${textColor}">${v > 0 ? fmt(v) : '-'}</td>`;
+        });
+        html += `<td class="border p-2 text-center font-bold" style="background:#EEF1F8">${fmt(rowTotal)}</td></tr>`;
+    });
+    html += '</tbody></table>';
+
+    // 범례
+    html += '<div class="mt-3 flex items-center gap-3 text-xs text-gray-600 flex-wrap">';
+    html += '<span class="font-medium">추정 흡연자 수:</span>';
+    [
+        ['#C8E4C1', '매우 낮음'],
+        ['#7BC06B', '낮음'],
+        ['#F2A630', '중간'],
+        ['#E06C00', '높음'],
+        ['#C0392B', '매우 높음'],
+    ].forEach(([color, label]) => {
+        html += `<div class="flex items-center gap-1"><div style="width:16px;height:16px;background:${color};border-radius:2px"></div><span>${label}</span></div>`;
+    });
+    html += '</div>';
+
+    document.getElementById('heatmap-container').innerHTML = html;
+}
+
+// ─────────────────────────────────────────────────────────────
+// [4] 인사이트 자동 생성
+// ─────────────────────────────────────────────────────────────
+// 현실 기준 상수
+// - 서울시 25개 자치구 연간 총 등록자 약 35,000명 → 구당 평균 약 1,400명
+// - 현실적 증가 목표: 현재 대비 20~30% 증가
+// - 구 단위 연간 수용 역량: 1,000~2,000명 수준
+const AVG_DISTRICT_ANNUAL_REG = 1400;
+
+/** 현실적 등록 증가 목표 계산 (현재 등록자 기반) */
+function realisticTarget(currentReg, estimated) {
+    // 현재 등록자의 25% 증가를 기본 목표로, 최소 50명 최대 500명 증가
+    const increase = Math.max(50, Math.min(500, Math.round(currentReg * 0.25)));
+    return { increase, target: currentReg + increase };
+}
+
+const INSIGHT_TEMPLATES = [
+    // 1. 연령대 고흡연률
+    {
+        priority: 'urgent',
+        match: ({ scores }) => {
+            const target = scores.age.filter(g => !g.lowN && g.metrics.smokingRate != null)
+                .sort((a, b) => b.metrics.smokingRate - a.metrics.smokingRate)[0];
+            if (!target || target.metrics.smokingRate < 20) return null;
+            return target;
+        },
+        render: (g, ctx) => {
+            const rt = realisticTarget(g.metrics.registered, g.metrics.estimated);
+            return {
+                title: `${g.name} 흡연율 ${fmtPct(g.metrics.smokingRate)} — ${ctx.district} 최고`,
+                body: `서울평균(${fmtPct(ctx.seoulAvg)}) 대비 ${g.metrics.smokingRate > ctx.seoulAvg ? '+' : ''}${(g.metrics.smokingRate - ctx.seoulAvg).toFixed(1)}%p 높음. 현재 등록 ${fmt(g.metrics.registered)}명 / 추정 흡연자 ${fmt(g.metrics.estimated)}명 (등록률 ${fmtPct(g.metrics.registrationRate, 1)}).`,
+                action: `해당 연령층 대상 찾아가는 상담 배치. 연간 ${fmt(rt.increase)}명 추가 등록 목표 설정 권장 (현재 대비 25% 증가).`,
+            };
+        },
+    },
+    // 2. 저등록률 연령대
+    {
+        priority: 'urgent',
+        match: ({ scores }) => {
+            const candidates = scores.age.filter(g => g.metrics.estimated > 100 && g.metrics.registrationRate < 3);
+            candidates.sort((a, b) => b.metrics.estimated - a.metrics.estimated);
+            return candidates[0] || null;
+        },
+        render: (g, ctx) => {
+            const rt = realisticTarget(g.metrics.registered, g.metrics.estimated);
+            const totalReg = safeNum(ctx.bundle.data.registration?.['전체']?.['총계']);
+            return {
+                title: `${g.name} 등록률 ${fmtPct(g.metrics.registrationRate, 1)} — 사업 접근 미흡`,
+                body: `추정 흡연자 ${fmt(g.metrics.estimated)}명 중 ${fmt(g.metrics.registered)}명만 등록. 해당 연령 금연클리닉 이용이 저조한 상황.`,
+                action: `연간 ${fmt(rt.increase)}명 추가 등록 목표 (→ 총 ${fmt(rt.target)}명). 구 전체 등록 역량(${fmt(totalReg)}명/년) 내에서 해당 연령층 비중 확대 필요.`,
+            };
+        },
+    },
+    // 3. 중간종결률 높은 연령
+    {
+        priority: 'warn',
+        match: ({ scores }) => {
+            return scores.age.filter(g => g.metrics.registered > 50 && g.metrics.dropoutRate > 35)
+                .sort((a, b) => b.metrics.dropoutRate - a.metrics.dropoutRate)[0] || null;
+        },
+        render: (g) => {
+            const preventable = Math.round(g.metrics.dropouts * 0.2); // 이탈자의 20% 유지 가능 추정
+            return {
+                title: `${g.name} 중간종결률 ${fmtPct(g.metrics.dropoutRate)}`,
+                body: `${fmt(g.metrics.registered)}명 등록자 중 ${fmt(g.metrics.dropouts)}명이 중간 이탈. 6개월 성공률은 ${fmtPct(g.metrics.successRate)}.`,
+                action: `사후관리 강화로 이탈자 약 ${fmt(preventable)}명(20%) 추가 유지 가능. 4주 시점 전화상담·문자알림 집중 배치 권장.`,
+            };
+        },
+    },
+    // 4. 기능단순노무직 고흡연
+    {
+        priority: 'warn',
+        match: ({ scores }) => {
+            const g = scores.job.find(x => x.key === '기능단순노무직' && !x.lowN);
+            if (!g || g.metrics.smokingRate == null || g.metrics.smokingRate < 20) return null;
+            return g;
+        },
+        render: (g, ctx) => {
+            const registered = g.metrics.registered || 0;
+            return {
+                title: `기능단순노무직 흡연율 ${fmtPct(g.metrics.smokingRate)}`,
+                body: `직업군 중 최고 수준 (현재 등록 ${fmt(registered)}명). 건설·물류 등 현장 근로자가 주요 대상이나 사업장 접근이 어려운 그룹.`,
+                action: `사업장 출장 상담(주 1~2회, 점심시간 활용), 인근 건설현장·물류센터 협약 추진 검토.`,
+            };
+        },
+    },
+    // 5. 저소득층 고흡연
+    {
+        priority: 'warn',
+        match: ({ scores }) => {
+            const low = scores.income.find(x => x.key === '100만미만' && !x.lowN);
+            if (!low || low.metrics.smokingRate == null || low.metrics.smokingRate < 18) return null;
+            return low;
+        },
+        render: (g) => ({
+            title: `월소득 100만 미만 흡연율 ${fmtPct(g.metrics.smokingRate)}`,
+            body: `저소득층 고흡연 경향 확인. 보건소 금연클리닉 무료 서비스 인지도가 낮을 가능성.`,
+            action: `주민센터·복지관 연계 홍보, 보조제 무상 지원 안내 강화. 찾아가는 동주민센터 사업과 연계 가능.`,
+        }),
+    },
+    // 6. TOP 취약 동
+    {
+        priority: 'urgent',
+        match: ({ scores, district }) => {
+            if (district === '서울시') return null;
+            const top = [...scores.dong].sort((a, b) => b.score - a.score)[0];
+            if (!top) return null;
+            return top;
+        },
+        render: (g, ctx) => {
+            const totalReg = safeNum(ctx.bundle.data.registration?.['전체']?.['총계']);
+            const dongShare = g.metrics.population > 0
+                ? Math.round(totalReg * g.metrics.population / safeNum(ctx.bundle.data.population?.data?.[`${ctx.bundle.data.population?.gu_name}_전체`]?.['총인구'], 1))
+                : 0;
+            return {
+                title: `${g.name} 취약도 ${Math.round(g.score)}점 — 자치구 내 최우선`,
+                body: `인구 ${fmt(g.metrics.population)}명, 추정 흡연자 ${fmt(g.metrics.estimated)}명, 등록(추정) 약 ${fmt(g.metrics.estimatedRegistered)}명 (${fmtPct(g.metrics.registrationRate, 1)}). 고령화율 ${fmtPct(g.metrics.elderly)}.`,
+                action: `해당 동 주민센터·경로당 연계 월 2~3회 출장 상담 배치 권장.`,
+            };
+        },
+    },
+    // 7. 서울시 모드: 자치구 비교
+    {
+        priority: 'info',
+        match: ({ scores, district }) => {
+            if (district !== '서울시') return null;
+            const top = [...scores.dong].sort((a, b) => b.score - a.score)[0];
+            return top;
+        },
+        render: (g) => ({
+            title: `${g.name} — 서울시 내 취약도 1위`,
+            body: `연령표준화 흡연율 ${fmtPct(g.metrics.stdRate)} (서울 평균 대비 상위). 조율 ${fmtPct(g.metrics.crudeRate)}, 표본 N=${fmt(g.metrics.n)}.`,
+            action: `해당 자치구 대상 맞춤형 사업 강화 및 우수사례 벤치마킹 필요.`,
+        }),
+    },
+    // 8. 전반적 성공률 낮음
+    {
+        priority: 'warn',
+        match: ({ bundle }) => {
+            const sr = safeNum(bundle.data.success_rate?.['전체']?.['6개월']?.['성공률']);
+            if (sr === 0 || sr >= 35) return null;
+            const sr4w = safeNum(bundle.data.success_rate?.['전체']?.['4주']?.['성공률']);
+            return { sr, sr4w };
+        },
+        render: ({ sr, sr4w }) => ({
+            title: `전체 6개월 성공률 ${fmtPct(sr)} — 개선 필요`,
+            body: `4주 성공률 ${fmtPct(sr4w)} → 6개월 ${fmtPct(sr)}로 ${(sr4w - sr).toFixed(1)}%p 하락. 초기 금연 유지자가 장기 이탈하는 구간 집중 관리 필요.`,
+            action: `12주~6개월 구간 추적 상담 횟수 확대 (월 1회 → 격주). 보조제 재처방 적극 검토.`,
+        }),
+    },
+    // 9. 보조제·행동요법 사용률
+    {
+        priority: 'info',
+        match: ({ bundle }) => {
+            const sup = safeNum(bundle.data.counseling?.['보조제사용률']);
+            const beh = safeNum(bundle.data.counseling?.['행동요법사용률']);
+            if (sup === 0 && beh === 0) return null;
+            if (sup >= 60 && beh >= 60) return null;
+            return { sup, beh };
+        },
+        render: ({ sup, beh }) => ({
+            title: `보조제·행동요법 활용도 점검`,
+            body: `보조제 사용률 ${fmtPct(sup)}, 행동요법 사용률 ${fmtPct(beh)}. 근거 기반 개입도구 활용 여지 있음.`,
+            action: `상담사 대상 보조제 처방 교육 실시, 행동요법 매뉴얼 보급 및 프로토콜 표준화 권장.`,
+        }),
+    },
+    // 10. 고등록률 (긍정 인사이트)
+    {
+        priority: 'info',
+        match: ({ scores }) => {
+            const best = scores.age.filter(g => g.metrics.registrationRate > 5)
+                .sort((a, b) => b.metrics.registrationRate - a.metrics.registrationRate)[0];
+            return best || null;
+        },
+        render: (g) => ({
+            title: `${g.name} 등록률 ${fmtPct(g.metrics.registrationRate, 1)} — 우수 사례`,
+            body: `해당 연령층의 금연클리닉 이용률이 상대적으로 높음. 접근 전략이 효과적으로 작동 중.`,
+            action: `이 연령층의 홍보·접근 방식을 저등록률 그룹에 벤치마킹 적용 검토.`,
+        }),
+    },
+];
+
+function renderInsights(bundle, scores, district) {
+    const ctx = {
+        bundle,
+        scores,
+        district,
+        seoulAvg: tab5State.seoulAvgSmoking,
+    };
+
+    const results = [];
+    for (const tpl of INSIGHT_TEMPLATES) {
+        try {
+            const matched = tpl.match(ctx);
+            if (matched) {
+                const rendered = tpl.render(matched, ctx);
+                results.push({ priority: tpl.priority, ...rendered });
+            }
+        } catch (e) {
+            console.warn('Insight template error:', e);
+        }
+    }
+
+    // 우선순위 정렬 (urgent > warn > info)
+    const priOrder = { urgent: 0, warn: 1, info: 2 };
+    results.sort((a, b) => (priOrder[a.priority] ?? 3) - (priOrder[b.priority] ?? 3));
+    const top = results.slice(0, 7);
+
+    const container = document.getElementById('tab5-insights');
+    if (!container) return;
+
+    if (top.length === 0) {
+        container.innerHTML = '<p class="text-gray-500 text-center py-4">생성된 인사이트가 없습니다.</p>';
         return;
     }
 
-    // 상위 3개 취약군 추출
-    const top3 = groups.slice(0, 3);
+    container.innerHTML = top.map((r, i) => `
+        <div class="insight-item insight-item--${r.priority}">
+            <div class="insight-item__num">${i + 1}</div>
+            <div class="insight-item__body">
+                <div class="insight-item__title">${r.title}</div>
+                <div>${r.body}</div>
+                <div class="insight-item__action">▸ ${r.action}</div>
+            </div>
+        </div>
+    `).join('');
+}
 
-    const quarters = [
-        {
-            name: 'Q1 (1-3월)',
-            color: 'blue',
-            icon: '',
-            title: '기반 구축 & 초기 홍보',
-            tasks: [
-                '취약군 대상 맞춤형 홍보 자료 제작',
-                top3[0] ? `${top3[0].대상} 집중 홍보 캠페인` : '주요 취약군 홍보',
-                '금연상담사 대상 교육 실시',
-                '보조제 및 프로그램 자원 확보',
-                `목표 등록: ${Math.round(groups.reduce((sum, g) => sum + (g.등록목표 || 0), 0) * 0.25)}명`
-            ]
-        },
-        {
-            name: 'Q2 (4-6월)',
-            color: 'green',
-            icon: '',
-            title: '집중 등록 & 상담 개시',
-            tasks: [
-                top3[1] ? `${top3[1].대상} 찾아가는 상담 운영` : '찾아가는 상담 운영',
-                '등록자 대상 1차 금연상담 완료',
-                '보조제 배부 및 사용법 교육',
-                '성공률 높은 그룹 우선 집중 관리',
-                `목표 등록: ${Math.round(groups.reduce((sum, g) => sum + (g.등록목표 || 0), 0) * 0.35)}명`
-            ]
-        },
-        {
-            name: 'Q3 (7-9월)',
-            color: 'orange',
-            icon: '',
-            title: '중간 점검 & 집중 관리',
-            tasks: [
-                top3[2] ? `${top3[2].대상} 추가 등록 유도` : '추가 등록 유도',
-                '4주/6주 성공자 격려 및 관리',
-                '중간종결 위험군 집중 상담',
-                '보조제 재배부 및 행동요법 강화',
-                `목표 등록: ${Math.round(groups.reduce((sum, g) => sum + (g.등록목표 || 0), 0) * 0.25)}명`
-            ]
-        },
-        {
-            name: 'Q4 (10-12월)',
-            color: 'purple',
-            icon: '',
-            title: '성과 평가 & 차년도 준비',
-            tasks: [
-                '12주/6개월 성공자 최종 확인',
-                '성공사례 발굴 및 홍보',
-                '미등록 취약군 최종 접촉',
-                '연간 성과 보고서 작성',
-                '차년도 사업계획 수립'
-            ]
-        }
-    ];
+// ═══════════════════════════════════════════════════════════════
+// Legacy compatibility stubs
+// ═══════════════════════════════════════════════════════════════
+function initializeTab5EmptyState() {
+    // 새 Tab5는 항상 데이터가 있는 자치구를 로드하므로 empty state 불필요
+}
 
-    let html = '';
-    quarters.forEach(q => {
-        html += `<div class="border-l-4 border-${q.color}-500 bg-${q.color}-50 p-4 rounded">`;
-        html += `<div class="flex items-center gap-2 mb-3">`;
-        html += `<span class="text-2xl">${q.icon}</span>`;
-        html += `<div><div class="font-bold text-${q.color}-800">${q.name}</div>`;
-        html += `<div class="text-xs text-${q.color}-700">${q.title}</div></div>`;
-        html += `</div>`;
-        html += `<ul class="space-y-1 text-sm">`;
-        q.tasks.forEach(task => {
-            html += `<li class="flex items-start gap-2">`;
-            html += `<span class="text-${q.color}-600 mt-0.5">▸</span>`;
-            html += `<span class="text-gray-700">${task}</span>`;
-            html += `</li>`;
-        });
-        html += `</ul></div>`;
-    });
+function renderTab5Population() {
+    // 인구 피라미드는 Tab0으로 이관, 여기서는 no-op
+}
 
-    document.getElementById('quarterly-plan').innerHTML = html;
+function renderPopulationPyramid() {
+    // Legacy stub
 }

@@ -11,6 +11,11 @@ function switchTab(tabId) {
     const matchingBtn = document.querySelector(`.tab-btn[onclick="switchTab('${tabId}')"]`);
     if (matchingBtn) matchingBtn.classList.add('tab-active');
 
+    // tab4 전환 시 분석 자동 실행 (SAS 데이터 로드 완료 후)
+    if (tabId === 'tab4' && typeof renderTab4 === 'function') {
+        renderTab4();
+    }
+
     // 차트 리사이즈 (탭 전환 후 100ms 대기)
     setTimeout(() => {
         Object.values(chartInstances).forEach(chart => {
@@ -53,7 +58,7 @@ function renderDashboard() {
     if (globalData.registration) renderTab1();
     if (globalData.counseling) renderTab2();
     if (globalData.success_rate) renderTab3();
-    if (globalData.health_survey) renderTab4();
+    // tab4는 SAS 원데이터 API를 사용하며, 탭 전환 시 자동 호출됨 (switchTab에서 처리)
     if (globalData.population) renderTab5Population();
     if (globalData.health_survey && globalData.registration) {
         renderTab5Vulnerable();
